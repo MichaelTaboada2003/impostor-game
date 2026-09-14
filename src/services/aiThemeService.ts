@@ -1,11 +1,9 @@
 import { Theme, WordEntry } from '../types/game';
 import { storageService } from './storageService';
 
-// Default API Key fallback from environment or bundle
-const DEFAULT_GROQ_KEY =
-    process.env.EXPO_PUBLIC_GROQ_API_KEY ||
-    process.env.APY_GROP ||
-    '';
+// Metro solo inyecta al bundle las variables con prefijo EXPO_PUBLIC_.
+// Cualquier otro nombre (APY_GROP, GROQ_API_KEY, etc.) queda undefined en el APK.
+const DEFAULT_GROQ_KEY = process.env.EXPO_PUBLIC_GROQ_API_KEY || '';
 
 export interface GenerateThemeOptions {
     topic: string;
@@ -107,8 +105,11 @@ Reglas obligatorias:
         const userPrompt = `Crea el tema para el juego Impostor sobre: "${topic}". Recuerda el contexto cultural de Colombia.`;
 
 
-        const modelsToTry = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
-        let lastError: any = null;
+        // Sin key no tiene sentido llamar a la API: se salta directo al fallback offline
+        const modelsToTry = key ? ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'] : [];
+        let lastError: any = key
+            ? null
+            : new Error('Falta la API key de Groq. El build se generó sin EXPO_PUBLIC_GROQ_API_KEY.');
 
         for (const model of modelsToTry) {
             try {
@@ -132,6 +133,11 @@ Reglas obligatorias:
                 if (!response.ok) {
                     const errorText = await response.text();
                     console.warn(`Groq model ${model} failed (${response.status}):`, errorText);
+                    if (response.status === 401 || response.status === 403) {
+                        // Credencial inválida: reintentar con otro modelo da exactamente lo mismo
+                        lastError = new Error(`API key de Groq inválida o sin permisos (${response.status}).`);
+                        break;
+                    }
                     lastError = new Error(`Error API (${response.status}): ${errorText}`);
                     continue;
                 }
