@@ -5,6 +5,7 @@ import { DebateTimer } from '../components/DebateTimer';
 import { WhoStartsModal } from '../components/WhoStartsModal';
 import { Button, Card, IconButton, LinkButton, Mask, Screen, T, TopBar } from '../components/ui';
 import { useGame } from '../context/GameContext';
+import { useMusic } from '../context/MusicContext';
 import { useAndroidBack } from '../hooks/device';
 import { fitLine, palette } from '../styles/theme';
 
@@ -16,6 +17,7 @@ interface PlayingScreenProps {
 
 export const PlayingScreen: React.FC<PlayingScreenProps> = ({ onStartVoting, onReveal, onNewGame }) => {
     const { gameState, resetGame, setStarter, allThemes, debateClock } = useGame();
+    const { musicOn, setMusicOn } = useMusic();
     const { width } = useWindowDimensions();
     const [showReveal, setShowReveal] = useState(false);
     const [showExit, setShowExit] = useState(false);
@@ -80,6 +82,12 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({ onStartVoting, onR
                         </T>
                         <T kind="medium" color={palette.paper}>En sentido horario</T>
                     </View>
+                    <IconButton
+                        icon={musicOn ? 'volume-high' : 'volume-mute'}
+                        label={musicOn ? 'Silenciar la música' : 'Activar la música'}
+                        size={52}
+                        onPress={() => setMusicOn(!musicOn)}
+                    />
                     <IconButton
                         icon="shuffle"
                         label="Sortear quién empieza"

@@ -46,6 +46,7 @@
 - 🗳️ **Sistema de Votación y Escrutinio:** Votación secreta o abierta por turnos, recuento automático y desempates.
 - 💥 **Revelación Dramática de Resultados:** Animaciones de expulsión, estadísticas de la partida e historial completo de quién votó a quién.
 - 🎨 **Diseño Baraja:** Todo son cartas en dos tintas (rojo y azul marino) sobre papel. Las cartas de tripulante e impostor tienen la misma forma y colores para que nadie adivine el rol de reojo.
+- 🎵 **Música misteriosa:** Pieza original en bucle, con interruptor en el inicio y en el debate.
 
 ---
 
@@ -115,7 +116,7 @@ graph TD
 
 - **Framework:** [React Native](https://reactnative.dev/) `0.81.5` con [Expo](https://expo.dev/) `~54.0.37`
 - **Lenguaje:** [TypeScript](https://www.typescriptlang.org/) `~5.9.2`
-- **Componentes UI & Animaciones:** `Animated` API de React Native, `expo-font`, `@expo/vector-icons`
+- **Componentes UI & Animaciones:** `Animated` API de React Native, `expo-audio`, `expo-font`, `@expo/vector-icons`
 - **Almacenamiento Local:** `@react-native-async-storage/async-storage`
 - **Inteligencia Artificial:** [Groq API](https://groq.com/) para generación instantánea de palabras y temáticas en formato JSON estructurado
 - **Actualizaciones en Caliente:** `expo-updates` (OTA Updates)

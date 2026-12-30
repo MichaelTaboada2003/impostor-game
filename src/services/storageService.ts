@@ -6,6 +6,7 @@ const SAVED_GROUPS_KEY = '@impostor_saved_groups_v1';
 const RECENT_NAMES_KEY = '@impostor_recent_names_v1';
 const SETTINGS_KEY = '@impostor_settings_v1';
 const USED_WORDS_KEY = '@impostor_used_words_v1';
+const MUSIC_KEY = '@impostor_music_v1';
 
 export type SavedSettings = Omit<GameConfig, 'themeId'>;
 export type UsedWords = Record<string, string[]>;
@@ -81,6 +82,11 @@ export const storageService = {
     async getSettings(): Promise<Partial<SavedSettings>> {
         const parsed = parse(await AsyncStorage.getItem(SETTINGS_KEY));
         return parsed && typeof parsed === 'object' ? (parsed as Partial<SavedSettings>) : {};
+    },
+
+    saveMusicOn: (on: boolean) => saveQuietly(MUSIC_KEY, on),
+    async getMusicOn(): Promise<boolean> {
+        return parse(await AsyncStorage.getItem(MUSIC_KEY)) !== false;
     },
 
     saveUsedWords: (used: UsedWords) => saveQuietly(USED_WORDS_KEY, used),

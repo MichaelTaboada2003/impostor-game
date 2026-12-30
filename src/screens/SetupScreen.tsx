@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '../components/icons';
 import { Button, Card, IconButton, Mask, T } from '../components/ui';
 import { useGame, maxImpostorsFor, MIN_PLAYERS, MAX_PLAYERS } from '../context/GameContext';
+import { useMusic } from '../context/MusicContext';
 import { useReducedMotion } from '../hooks/device';
 import { palette } from '../styles/theme';
 import { GameMode } from '../types/game';
@@ -204,6 +205,7 @@ export const SetupScreen: React.FC<{ onNext: () => void }> = ({ onNext }) => {
         setGameMode,
         setRoundTimerSeconds,
     } = useGame();
+    const { musicOn, setMusicOn } = useMusic();
     const insets = useSafeAreaInsets();
     const { height } = useWindowDimensions();
     const { numberOfPlayers, numberOfImpostors, allowHints, gameMode, roundTimerSeconds } = gameState.config;
@@ -274,8 +276,9 @@ export const SetupScreen: React.FC<{ onNext: () => void }> = ({ onNext }) => {
                         </T>
                     </View>
                     {gameMode === 'classic' ? (
-                        <Toggle label="Pista al impostor" value={allowHints} onChange={setAllowHints} last />
+                        <Toggle label="Pista al impostor" value={allowHints} onChange={setAllowHints} />
                     ) : null}
+                    <Toggle label="Música" value={musicOn} onChange={setMusicOn} last />
                     <T kind="medium" size={13} color={palette.muted} center style={styles.version}>{BUILD_LABEL}</T>
                 </View>
             </ScrollView>

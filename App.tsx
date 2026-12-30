@@ -8,6 +8,7 @@ import { Archivo_700Bold } from '@expo-google-fonts/archivo/700Bold';
 import { StyleSheet, View, ActivityIndicator } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GameProvider, useGame } from './src/context/GameContext';
+import { MusicProvider } from './src/context/MusicContext';
 import { SetupScreen } from './src/screens/SetupScreen';
 import { PlayerNamesScreen } from './src/screens/PlayerNamesScreen';
 import { ThemeSelectionScreen } from './src/screens/ThemeSelectionScreen';
@@ -263,13 +264,15 @@ export default function App() {
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
-        <GameProvider>
-          <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            <StatusBar style="light" />
-            <GameNavigator />
-            <UpdateOverlay />
-          </SafeAreaView>
-        </GameProvider>
+        <MusicProvider>
+          <GameProvider>
+            <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+              <StatusBar style="light" />
+              <GameNavigator />
+              <UpdateOverlay />
+            </SafeAreaView>
+          </GameProvider>
+        </MusicProvider>
       </SafeAreaProvider>
     </ErrorBoundary>
   );
