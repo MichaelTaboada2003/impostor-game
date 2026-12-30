@@ -1,7 +1,11 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
 import * as Updates from 'expo-updates';
-import { StyleSheet, View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { AlfaSlabOne_400Regular } from '@expo-google-fonts/alfa-slab-one/400Regular';
+import { Archivo_500Medium } from '@expo-google-fonts/archivo/500Medium';
+import { Archivo_700Bold } from '@expo-google-fonts/archivo/700Bold';
+import { StyleSheet, View, ActivityIndicator } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GameProvider, useGame } from './src/context/GameContext';
 import { SetupScreen } from './src/screens/SetupScreen';
@@ -11,7 +15,8 @@ import { RoleDistributionScreen } from './src/screens/RoleDistributionScreen';
 import { PlayingScreen } from './src/screens/PlayingScreen';
 import { VotingScreen } from './src/screens/VotingScreen';
 import { ResultsScreen } from './src/screens/ResultsScreen';
-import { colors } from './src/styles/colors';
+import { Button, T } from './src/components/ui';
+import { palette } from './src/styles/theme';
 import { useKeepAwakeWhile } from './src/hooks/device';
 import type { GameState } from './src/types/game';
 
@@ -49,12 +54,9 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     if (this.state.hasError) {
       return (
         <View style={styles.errorContainer}>
-          <Text style={styles.errorEmoji}>⚠️</Text>
-          <Text style={styles.errorTitle}>Algo no salió como esperábamos</Text>
-          <Text style={styles.errorSubtitle}>{this.state.errorText}</Text>
-          <TouchableOpacity style={styles.errorButton} onPress={this.handleRestart} activeOpacity={0.8}>
-            <Text style={styles.errorButtonText}>Reiniciar Aplicación</Text>
-          </TouchableOpacity>
+          <T kind="display" size={26} color={palette.paper} center>Algo salió mal</T>
+          <T kind="medium" color={palette.paper} center>{this.state.errorText}</T>
+          <Button label="Volver a empezar" onPress={this.handleRestart} />
         </View>
       );
     }
@@ -244,21 +246,25 @@ const UpdateOverlay: React.FC = () => {
 
   return (
     <View style={styles.updateOverlay}>
-      <ActivityIndicator size="large" color={colors.primary} />
-      <Text style={styles.updateTitle}>
+      <ActivityIndicator size="large" color={palette.paper} />
+      <T kind="display" size={22} color={palette.paper} center>
         {status === 'downloading' ? 'Descargando actualización' : 'Aplicando actualización'}
-      </Text>
-      <Text style={styles.updateSubtitle}>Esto toma solo unos segundos</Text>
+      </T>
+      <T kind="medium" color={palette.paper} center>Tarda unos segundos</T>
     </View>
   );
 };
 
 export default function App() {
+  const [fontsLoaded, fontsError] = useFonts({ AlfaSlabOne_400Regular, Archivo_500Medium, Archivo_700Bold });
+  // Si fallan se juega igual, con la letra del sistema.
+  if (!fontsLoaded && !fontsError) return <View style={styles.container} />;
+
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
         <GameProvider>
-          <SafeAreaView style={styles.container}>
+          <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <StatusBar style="light" />
             <GameNavigator />
             <UpdateOverlay />
@@ -272,62 +278,21 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.bgDeep,
+    backgroundColor: palette.red,
   },
   errorContainer: {
     flex: 1,
-    backgroundColor: colors.bgDeep,
+    backgroundColor: palette.red,
     justifyContent: 'center',
-    alignItems: 'center',
     padding: 24,
-  },
-  errorEmoji: {
-    fontSize: 48,
-    marginBottom: 16,
-  },
-  errorTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  errorSubtitle: {
-    fontSize: 14,
-    color: '#A0A5B5',
-    textAlign: 'center',
-    marginBottom: 24,
-    lineHeight: 20,
-  },
-  errorButton: {
-    backgroundColor: '#7952FF',
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 14,
-  },
-  errorButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-    fontSize: 15,
+    gap: 16,
   },
   updateOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(10, 10, 26, 0.96)',
+    backgroundColor: palette.navy,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
-  },
-  updateTitle: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    marginTop: 20,
-    textAlign: 'center',
-  },
-  updateSubtitle: {
-    fontSize: 13,
-    color: '#A0A5B5',
-    marginTop: 6,
-    textAlign: 'center',
+    gap: 14,
   },
 });

@@ -1,46 +1,42 @@
 import React, { useEffect, useRef } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    ScrollView,
-    Animated,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from '../components/icons';
+import { Animated, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Ionicons } from '../components/icons';
+import { Button, Card, CardBack, Mask, Screen, T, cornerFor } from '../components/ui';
 import { useGame } from '../context/GameContext';
-import { colors, gradients } from '../styles/colors';
-import { useAndroidBack } from '../hooks/device';
-import { PlayerAvatar } from '../components/PlayerAvatar';
+import { useAndroidBack, useReducedMotion } from '../hooks/device';
+import { fitLine, fitSize, palette } from '../styles/theme';
 
 interface ResultsScreenProps {
     onReplay: () => void;
     onNewGame: () => void;
 }
 
-export const ResultsScreen: React.FC<ResultsScreenProps> = ({
-    onReplay,
-    onNewGame,
-}) => {
-    const { gameState, replayCurrentTheme, resetGame, allThemes } = useGame();
-    const currentTheme = allThemes.find(t => t.id === gameState.config.themeId);
-    const impostors = gameState.players.filter(p => p.isImpostor);
-    const isCrewmatesWinner = gameState.winner === 'crewmates';
-    // Partida terminada a mano: no gano nadie, y antes se anunciaba al impostor
-    const isUnfinished = !gameState.winner;
+export const ResultsScreen: React.FC<ResultsScreenProps> = ({ onReplay, onNewGame }) => {
+    const { gameState, replayCurrentTheme, resetGame } = useGame();
+    const { width, height } = useWindowDimensions();
+    const reducedMotion = useReducedMotion();
+    const deal = useRef(new Animated.Value(0)).current;
 
-    const fadeAnim = useRef(new Animated.Value(0)).current;
-    const scaleAnim = useRef(new Animated.Value(0.95)).current;
-    const bannerAnim = useRef(new Animated.Value(-20)).current;
+    const impostors = gameState.players.filter(p => p.isImpostor);
+    const single = impostors.length === 1 ? impostors[0] : null;
+    const votes = gameState.votingHistory ?? [];
+    // Sin ganador, la partida se termino a mano
+    const title =
+        gameState.winner === 'crewmates'
+            ? 'Gana la tripulación'
+            : gameState.winner === 'impostors'
+            ? single
+                ? 'Gana el impostor'
+                : 'Ganan los impostores'
+            : 'Partida terminada';
 
     useEffect(() => {
-        Animated.parallel([
-            Animated.timing(fadeAnim, { toValue: 1, duration: 450, useNativeDriver: true }),
-            Animated.spring(scaleAnim, { toValue: 1, friction: 8, tension: 50, useNativeDriver: true }),
-            Animated.spring(bannerAnim, { toValue: 0, friction: 7, useNativeDriver: true }),
-        ]).start();
-    }, []);
+        if (reducedMotion) {
+            deal.setValue(1);
+            return;
+        }
+        Animated.spring(deal, { toValue: 1, friction: 7, tension: 50, useNativeDriver: true }).start();
+    }, [reducedMotion]);
 
     const handleReplay = () => {
         replayCurrentTheme();
@@ -54,447 +50,128 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
 
     useAndroidBack(handleNewGame);
 
-    return (
-        <View style={styles.container}>
-            <LinearGradient
-                colors={gradients.appBackground}
-                style={StyleSheet.absoluteFillObject}
-            />
+    const scale = height < 720 ? 0.74 : 1;
+    const cardSize = { width: 224 * scale, height: 318 * scale };
+    const tilt = (degrees: number) =>
+        deal.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${degrees}deg`] });
 
-            <ScrollView
-                style={styles.scroll}
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-            >
-                <Animated.View
-                    style={[
-                        styles.content,
-                        { opacity: fadeAnim, transform: [{ scale: scaleAnim }] },
-                    ]}
-                >
-                    {/* Victory Banner */}
-                    <Animated.View
-                        style={[
-                            styles.bannerContainer,
-                            { transform: [{ translateY: bannerAnim }] },
-                        ]}
-                    >
-                        <LinearGradient
-                            colors={
-                                isUnfinished
-                                    ? ['rgba(121, 82, 255, 0.28)', 'rgba(121, 82, 255, 0.05)']
-                                    : isCrewmatesWinner
-                                    ? ['rgba(0, 240, 255, 0.25)', 'rgba(0, 184, 148, 0.05)']
-                                    : ['rgba(255, 42, 85, 0.25)', 'rgba(214, 19, 60, 0.05)']
-                            }
+    return (
+        <Screen>
+            <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+                {single ? (
+                    <View style={[styles.stage, { height: 356 * scale }]}>
+                        <Animated.View
                             style={[
-                                styles.bannerGradient,
-                                { borderColor: isUnfinished ? colors.borderGlow : isCrewmatesWinner ? colors.cyanGlow : colors.impostorGlow },
+                                styles.behind,
+                                {
+                                    transform: [
+                                        { translateX: deal.interpolate({ inputRange: [0, 1], outputRange: [0, -38 * scale] }) },
+                                        { rotate: tilt(-14) },
+                                    ],
+                                },
                             ]}
                         >
-                            <View
-                                style={[
-                                    styles.bannerIconCircle,
-                                    { backgroundColor: isUnfinished ? 'rgba(121, 82, 255, 0.25)' : isCrewmatesWinner ? 'rgba(0, 240, 255, 0.2)' : 'rgba(255, 42, 85, 0.2)' },
-                                ]}
+                            <CardBack style={cardSize} />
+                        </Animated.View>
+                        <Animated.View style={{ transform: [{ translateX: 10 }, { rotate: tilt(4) }] }}>
+                            <Card
+                                corner={cornerFor(single.name, single.id)}
+                                cornerSize={32 * scale}
+                                style={[cardSize, styles.front, { gap: 10 * scale }]}
                             >
-                                {isUnfinished ? (
-                                    <Ionicons name="eye-outline" size={32} color={colors.primaryLight} />
-                                ) : isCrewmatesWinner ? (
-                                    <Ionicons name="trophy" size={32} color={colors.cyan} />
-                                ) : (
-                                    <MaterialCommunityIcons name="knife-military" size={32} color={colors.impostor} />
-                                )}
-                            </View>
-
-                            <Text
-                                style={[
-                                    styles.bannerTitle,
-                                    { color: isUnfinished ? colors.primaryLight : isCrewmatesWinner ? colors.cyan : colors.impostor },
-                                ]}
-                            >
-                                {isUnfinished
-                                    ? 'PARTIDA TERMINADA'
-                                    : isCrewmatesWinner
-                                    ? '¡VICTORIA TRIPULANTE!'
-                                    : '¡VICTORIA DEL IMPOSTOR!'}
-                            </Text>
-
-                            <Text style={styles.bannerSubtitle}>
-                                {isUnfinished
-                                    ? 'El grupo decidió revelar antes de llegar a la última ronda.'
-                                    : isCrewmatesWinner
-                                    ? 'La tripulación descubrió y expulsó al infiltrado.'
-                                    : 'El impostor logró pasar desapercibido y triunfar.'}
-                            </Text>
-                        </LinearGradient>
-                    </Animated.View>
-
-                    {/* Secret Word Card */}
-                    <View style={styles.card}>
-                        <LinearGradient
-                            colors={gradients.cardGlass}
-                            style={styles.cardGradient}
-                        >
-                            <Text style={styles.cardLabel}>PALABRA SECRETA</Text>
-
-                            <View style={styles.secretWordBox}>
-                                <Text style={styles.secretWordText}>{gameState.secretWord}</Text>
-                            </View>
-
-                            <View style={styles.themeInfoRow}>
-                                <View style={styles.themeBadge}>
-                                    <Text style={styles.themeBadgeText}>
-                                        {currentTheme?.icon} {currentTheme?.name}
-                                    </Text>
-                                </View>
-                                <View style={styles.roundsStatBadge}>
-                                    <Text style={styles.roundsStatBadgeText}>
-                                        {gameState.currentRound} {gameState.currentRound === 1 ? 'ronda jugada' : 'rondas jugadas'} (máx {gameState.maxRounds})
-                                    </Text>
-                                </View>
-                                {gameState.secretHint ? (
-                                    <View style={styles.hintBadge}>
-                                        <Text style={styles.hintBadgeText}>
-                                            Pista: {gameState.secretHint}
-                                        </Text>
-                                    </View>
-                                ) : null}
-                            </View>
-
-
-                            {gameState.config.gameMode === 'undercover' && gameState.undercoverWord ? (
-                                <View style={styles.undercoverWordCard}>
-                                    <Text style={styles.undercoverLabel}>
-                                        Palabra del infiltrado
-                                    </Text>
-                                    <Text style={styles.undercoverWordText}>
-                                        "{gameState.undercoverWord}"
-                                    </Text>
-                                </View>
-                            ) : null}
-                        </LinearGradient>
+                                <Mask index={single.id} size={scale < 1 ? 74 : 116} />
+                                <T kind="display" size={fitLine(single.name, 186 * scale, 32, 14)} center numberOfLines={1}>
+                                    {single.name}
+                                </T>
+                                <T size={scale < 1 ? 14 : 17}>era el impostor</T>
+                            </Card>
+                        </Animated.View>
                     </View>
-
-                    {/* Impostor Identity Card */}
-                    <View style={styles.card}>
-                        <LinearGradient
-                            colors={['rgba(255, 42, 85, 0.1)', 'rgba(255, 42, 85, 0.02)']}
-                            style={styles.cardGradient}
-                        >
-                            <Text style={[styles.cardLabel, { color: colors.impostorLight }]}>
-                                {impostors.length === 1 ? 'EL IMPOSTOR ERA' : 'LOS IMPOSTORES ERAN'}
-                            </Text>
-                            <View style={styles.impostorList}>
-                                {impostors.map(imp => (
-                                    <View key={imp.id} style={styles.impostorRow}>
-                                        <PlayerAvatar name={imp.name} index={imp.id} size={38} />
-                                        <Text style={styles.impostorName}>{imp.name}</Text>
-                                    </View>
-                                ))}
-                            </View>
-                        </LinearGradient>
-                    </View>
-
-                    {/* Voting History Summary */}
-                    {gameState.votingHistory && gameState.votingHistory.length > 0 && (
-                        <View style={styles.card}>
-                            <LinearGradient
-                                colors={gradients.cardGlass}
-                                style={styles.cardGradient}
-                            >
-                                <Text style={styles.cardLabel}>QUIÉN ACERTÓ</Text>
-                                <View style={styles.voteList}>
-                                    {gameState.votingHistory.map(item => {
-                                        const isHit = impostors.some(imp => imp.id === item.targetId);
-                                        return (
-                                            <View key={item.voterId} style={styles.voteItem}>
-                                                <Text style={styles.voterName} numberOfLines={1}>{item.voterName}</Text>
-                                                <Ionicons name="arrow-forward" size={14} color={colors.textDisabled} />
-                                                <Text
-                                                    style={[styles.targetName, isHit && styles.targetNameHit]}
-                                                    numberOfLines={1}
-                                                >
-                                                    {item.targetName}
-                                                </Text>
-                                                <Ionicons
-                                                    name={isHit ? 'checkmark-circle' : 'close-circle-outline'}
-                                                    size={18}
-                                                    color={isHit ? colors.success : colors.textDisabled}
-                                                    accessibilityLabel={isHit ? 'Acertó' : 'Falló'}
-                                                />
-                                            </View>
-                                        );
-                                    })}
-                                </View>
-                            </LinearGradient>
+                ) : (
+                    <View style={styles.several}>
+                        <T size={18} color={palette.paper} center>Los impostores eran</T>
+                        <View style={styles.severalCards}>
+                            {impostors.map((player, i) => (
+                                <Animated.View key={player.id} style={{ transform: [{ rotate: tilt(i % 2 ? 2 : -2) }] }}>
+                                    <Card corner={cornerFor(player.name, player.id)} cornerSize={18} style={styles.smallCard}>
+                                        <Mask index={player.id} size={62} />
+                                        <T kind="display" size={fitLine(player.name, 112, 18, 11)} numberOfLines={1}>
+                                            {player.name}
+                                        </T>
+                                    </Card>
+                                </Animated.View>
+                            ))}
                         </View>
-                    )}
-                </Animated.View>
+                    </View>
+                )}
+
+                <View style={styles.summary}>
+                    <T
+                        kind="display"
+                        size={fitLine(title, width - 40, 31, 20)}
+                        color={palette.paper}
+                        center
+                        accessibilityRole="header"
+                    >
+                        {title}
+                    </T>
+                    <T kind="medium" size={17} color={palette.paper} center>La palabra era</T>
+                    <T kind="display" size={fitSize(gameState.secretWord, width - 60, 27, 16)} color={palette.paper} center>
+                        {gameState.secretWord}
+                    </T>
+                    {gameState.config.gameMode === 'undercover' && gameState.undercoverWord ? (
+                        <T kind="medium" size={17} color={palette.paper} center>
+                            El infiltrado tenía {gameState.undercoverWord}
+                        </T>
+                    ) : null}
+                </View>
+
+                {votes.length > 0 ? (
+                    <View style={styles.votes}>
+                        {votes.map(vote => {
+                            const hit = impostors.some(p => p.id === vote.targetId);
+                            return (
+                                <View key={vote.voterId} style={styles.vote}>
+                                    <T color={palette.paper} style={styles.flex} numberOfLines={2}>
+                                        {vote.voterName} votó a {vote.targetName}
+                                    </T>
+                                    <T color={palette.paper}>{hit ? 'Acertó' : 'Falló'}</T>
+                                    <Ionicons name={hit ? 'checkmark' : 'close'} size={20} color={palette.paper} />
+                                </View>
+                            );
+                        })}
+                    </View>
+                ) : null}
             </ScrollView>
 
-            <View style={styles.actions}>
-                <TouchableOpacity
-                    accessibilityRole="button"
-                    style={styles.replayButton}
-                    onPress={handleReplay}
-                    activeOpacity={0.85}
-                >
-                    <LinearGradient
-                        colors={['#7952FF', '#9D7DFF']}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={styles.replayGradient}
-                    >
-                        <Ionicons name="refresh" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-                        <Text style={styles.replayButtonText}>
-                            Revancha Inmediata
-                        </Text>
-                    </LinearGradient>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    accessibilityRole="button"
-                    style={styles.newGameButton}
-                    onPress={handleNewGame}
-                    activeOpacity={0.8}
-                >
-                    <Ionicons name="grid-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                    <Text style={styles.newGameButtonText}>
-                        Cambiar Temática
-                    </Text>
-                </TouchableOpacity>
+            <View style={styles.footer}>
+                <Button label="Otra baraja" tone="paper" small style={styles.other} onPress={handleNewGame} />
+                <Button label="Revancha" style={styles.again} onPress={handleReplay} />
             </View>
-        </View>
+        </Screen>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.bgDeep,
-    },
-    scroll: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingTop: 12,
-        paddingBottom: 24,
-    },
-    content: {
-        paddingHorizontal: 20,
-        gap: 12,
-    },
-    bannerContainer: {
-        borderRadius: 24,
-        overflow: 'hidden',
-    },
-    bannerGradient: {
-        padding: 22,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderRadius: 24,
-    },
-    bannerIconCircle: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    bannerTitle: {
-        fontSize: 22,
-        fontWeight: '900',
-        letterSpacing: 1,
-        textAlign: 'center',
-    },
-    bannerSubtitle: {
-        fontSize: 12,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        marginTop: 4,
-    },
-    card: {
-        borderRadius: 20,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    cardGradient: {
-        padding: 18,
-        alignItems: 'center',
-    },
-    cardLabel: {
-        fontSize: 11,
-        fontWeight: '900',
-        color: colors.textMuted,
-        letterSpacing: 1.5,
-        marginBottom: 10,
-        textAlign: 'center',
-    },
-    secretWordBox: {
-        backgroundColor: colors.bgElevated,
-        borderRadius: 16,
-        paddingVertical: 16,
-        paddingHorizontal: 24,
-        width: '100%',
-        alignItems: 'center',
-        marginBottom: 10,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    secretWordText: {
-        fontSize: 28,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        textAlign: 'center',
-    },
-    themeInfoRow: {
+    flex: { flex: 1 },
+    scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12, gap: 18, justifyContent: 'space-between' },
+    stage: { alignItems: 'center', justifyContent: 'center' },
+    behind: { position: 'absolute' },
+    front: { borderRadius: 22, borderWidth: 4, borderColor: palette.red },
+    several: { gap: 14, paddingTop: 12 },
+    severalCards: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 },
+    smallCard: { width: 132, height: 172, borderRadius: 16, gap: 10 },
+    summary: { gap: 4 },
+    votes: { borderBottomWidth: 2, borderBottomColor: palette.redLine },
+    vote: {
+        minHeight: 44,
         flexDirection: 'row',
+        alignItems: 'center',
         gap: 8,
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        justifyContent: 'center',
+        borderTopWidth: 2,
+        borderTopColor: palette.redLine,
     },
-    themeBadge: {
-        backgroundColor: colors.bgGlassHover,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 8,
-    },
-    themeBadgeText: {
-        color: colors.textSecondary,
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    roundsStatBadge: {
-        backgroundColor: 'rgba(121, 82, 255, 0.2)',
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.primary,
-    },
-    roundsStatBadgeText: {
-        color: colors.primaryLight,
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    hintBadge: {
-        backgroundColor: 'rgba(255, 184, 0, 0.15)',
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 8,
-    },
-    hintBadgeText: {
-        color: colors.warning,
-        fontSize: 12,
-        fontWeight: '700',
-    },
-
-    undercoverWordCard: {
-        marginTop: 12,
-        backgroundColor: colors.bgElevated,
-        borderRadius: 12,
-        padding: 10,
-        width: '100%',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 77, 148, 0.3)',
-    },
-    undercoverLabel: {
-        fontSize: 12,
-        color: colors.textMuted,
-        fontWeight: '700',
-    },
-    undercoverWordText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: colors.aiPink,
-        marginTop: 2,
-    },
-    impostorList: {
-        gap: 8,
-        width: '100%',
-    },
-    impostorRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255, 42, 85, 0.15)',
-        borderRadius: 14,
-        padding: 12,
-        gap: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.3)',
-    },
-    impostorName: {
-        fontSize: 18,
-        fontWeight: '900',
-        color: colors.textPrimary,
-    },
-    voteList: {
-        gap: 6,
-        width: '100%',
-    },
-    voteItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        paddingVertical: 8,
-    },
-    voterName: {
-        flex: 1,
-        fontSize: 14,
-        color: colors.textSecondary,
-        fontWeight: '700',
-    },
-    targetName: {
-        flex: 1,
-        fontSize: 14,
-        color: colors.textMuted,
-        fontWeight: '800',
-        textAlign: 'right',
-    },
-    targetNameHit: {
-        color: colors.textPrimary,
-    },
-    actions: {
-        paddingHorizontal: 20,
-        paddingTop: 14,
-        paddingBottom: 16,
-        gap: 10,
-        borderTopWidth: 1,
-        borderTopColor: colors.borderSubtle,
-    },
-    replayButton: {
-        borderRadius: 16,
-        overflow: 'hidden',
-    },
-    replayGradient: {
-        flexDirection: 'row',
-        paddingVertical: 16,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    replayButtonText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-    },
-    newGameButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.bgGlassHover,
-        borderRadius: 16,
-        paddingVertical: 14,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    newGameButtonText: {
-        fontSize: 14,
-        fontWeight: '800',
-        color: colors.textSecondary,
-    },
+    footer: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 16 },
+    other: { flex: 1, minHeight: 60, borderRadius: 14 },
+    again: { flex: 1.4 },
 });

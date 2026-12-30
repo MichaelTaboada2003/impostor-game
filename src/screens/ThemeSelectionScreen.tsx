@@ -1,47 +1,44 @@
-import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
     ScrollView,
-    Animated,
-    useWindowDimensions,
+    StyleSheet,
     TextInput,
+    TouchableOpacity,
     Vibration,
+    View,
+    useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from '../components/icons';
-import { useGame } from '../context/GameContext';
 import { AIThemeModal } from '../components/AIThemeModal';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { Ionicons, MaterialCommunityIcons } from '../components/icons';
+import { Button, IconButton, Screen, T, TopBar } from '../components/ui';
+import { useGame } from '../context/GameContext';
+import { THEME_ICONS } from '../data/themeIcons';
 import { normalizeText } from '../data/undercover';
-import { Theme } from '../types/game';
-import { colors, gradients } from '../styles/colors';
 import { useAndroidBack } from '../hooks/device';
-
-// El ancho de tarjeta se deriva del padding y el gap reales del grid: las
-// tarjetas mas sus gaps deben caber exactas en el ancho disponible, o flexWrap
-// baja la ultima y deja un hueco por fila.
-const GRID_H_PADDING = 20;
-const CARD_GAP = 10;
-const MIN_CARD_WIDTH = 150;
+import { fitSize, fonts, palette } from '../styles/theme';
+import { Theme } from '../types/game';
 
 interface ThemeSelectionScreenProps {
     onBack: () => void;
     onNext: () => void;
 }
 
-const CATEGORY_TABS = [
-    { id: 'all', label: 'Todos', icon: 'apps-outline' },
-    { id: 'ai', label: 'Mis Temas IA', icon: 'sparkles-outline' },
-    { id: 'popular', label: 'Populares', icon: 'flame-outline' },
-    { id: 'entertainment', label: 'Cultura Pop', icon: 'film-outline' },
-    { id: 'culture', label: 'Sociedad', icon: 'earth-outline' },
-    { id: 'local', label: 'Colombia / Caribe', icon: 'musical-notes-outline' },
+const PADDING = 20;
+const GAP = 10;
+// Lo que asoman por detras las dos cartas de cada mazo
+const STACK = 8;
+
+const TABS: { id: string; label: string; themes?: string[] }[] = [
+    { id: 'all', label: 'Todas' },
+    { id: 'ai', label: 'Mis temas' },
+    { id: 'popular', label: 'Populares', themes: ['animales', 'comidas', 'peliculas', 'deportes', 'videojuegos'] },
+    { id: 'entertainment', label: 'Cultura pop', themes: ['peliculas', 'videojuegos', 'musica', 'superheroes'] },
+    { id: 'culture', label: 'Sociedad', themes: ['paises', 'profesiones', 'lugares', 'objetos', 'ropa', 'biblia'] },
+    { id: 'local', label: 'Caribe', themes: ['costeno', 'shalom'] },
 ];
 
-interface ThemeCardProps {
+interface DeckProps {
     theme: Theme;
     width: number;
     isSelected: boolean;
@@ -49,673 +46,324 @@ interface ThemeCardProps {
     onDelete: (theme: Theme) => void;
 }
 
-// Memorizada: al escribir en el buscador o elegir una tematica solo se repintan
-// las tarjetas que cambian.
-const ThemeCard = React.memo<ThemeCardProps>(({ theme, width, isSelected, onSelect, onDelete }) => (
-    <View style={{ width }}>
-        <TouchableOpacity
-            style={[styles.themeCard, isSelected && { borderColor: theme.color }]}
-            onPress={() => onSelect(theme.id)}
-            activeOpacity={0.8}
-            accessibilityRole="button"
-            accessibilityLabel={`${theme.name}, ${theme.words.length} palabras`}
-            accessibilityState={{ selected: isSelected }}
-        >
-            <LinearGradient
-                colors={isSelected ? [`${theme.color}45`, 'rgba(255, 255, 255, 0.04)'] : gradients.cardGlass}
-                style={styles.themeCardGradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-            >
-                <View style={[styles.iconContainer, { backgroundColor: `${theme.color}25` }]}>
-                    <Text style={styles.themeIcon}>{theme.icon}</Text>
-                </View>
-                <Text style={styles.themeName} numberOfLines={2}>
-                    {theme.name}
-                </Text>
-                <Text style={styles.themeWordCount}>{theme.words.length} palabras</Text>
-
-                {isSelected ? (
-                    <View style={[styles.selectedBadge, { backgroundColor: theme.color }]}>
-                        <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-                    </View>
-                ) : null}
-            </LinearGradient>
-        </TouchableOpacity>
-
-        {theme.isAiGenerated ? (
+// Memorizado: al escribir en el buscador o elegir una tematica solo se repintan
+// los mazos que cambian.
+const Deck = React.memo<DeckProps>(({ theme, width, isSelected, onSelect, onDelete }) => {
+    const paper = isSelected ? palette.navy : palette.paper;
+    const ink = isSelected ? palette.paper : palette.navy;
+    const icon = THEME_ICONS[theme.id];
+    const cardWidth = width - STACK;
+    return (
+        <View style={{ width, height: cardWidth * 1.38 + STACK }}>
             <TouchableOpacity
-                style={styles.deleteCustomBtn}
-                onPress={() => onDelete(theme)}
-                activeOpacity={0.7}
-                hitSlop={8}
+                style={styles.deck}
+                onPress={() => onSelect(theme.id)}
+                activeOpacity={0.85}
                 accessibilityRole="button"
-                accessibilityLabel={`Eliminar ${theme.name}`}
+                accessibilityLabel={`${theme.name}, ${theme.words.length} palabras`}
+                accessibilityState={{ selected: isSelected }}
             >
-                <Ionicons name="trash-outline" size={15} color={colors.impostorLight} />
+                <View style={[styles.deckCard, { backgroundColor: paper, left: STACK, top: STACK, right: 0, bottom: 0 }]} />
+                <View
+                    style={[
+                        styles.deckCard,
+                        { backgroundColor: paper, left: STACK / 2, top: STACK / 2, right: STACK / 2, bottom: STACK / 2 },
+                    ]}
+                />
+                <View style={[styles.deckCard, styles.deckTop, { backgroundColor: paper }]}>
+                    <T kind="display" size={16} color={ink} style={styles.deckCount} allowFontScaling={false}>
+                        {theme.words.length}
+                    </T>
+                    {icon ? (
+                        <MaterialCommunityIcons name={icon} size={46} color={isSelected ? palette.paper : palette.red} />
+                    ) : (
+                        <T size={36} allowFontScaling={false}>{theme.icon}</T>
+                    )}
+                    <T
+                        size={fitSize(theme.name, cardWidth * 1.05, 15, 12)}
+                        color={ink}
+                        center
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={1.05}
+                    >
+                        {theme.name}
+                    </T>
+                </View>
             </TouchableOpacity>
-        ) : null}
-    </View>
-));
-
-export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
-    onBack,
-    onNext,
-}) => {
-    const {
-        gameState,
-        selectTheme,
-        allThemes,
-        customThemes,
-        addCustomTheme,
-        deleteCustomTheme,
-    } = useGame();
-
-    const [selectedThemeId, setSelectedThemeId] = useState<string | null>(
-        gameState.config.themeId || null
+            {theme.isAiGenerated ? (
+                <TouchableOpacity
+                    style={styles.delete}
+                    onPress={() => onDelete(theme)}
+                    hitSlop={6}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Eliminar ${theme.name}`}
+                >
+                    <Ionicons name="trash-outline" size={18} color={ink} />
+                </TouchableOpacity>
+            ) : null}
+        </View>
     );
-    const [selectedTab, setSelectedTab] = useState<string>('all');
-    const [searchQuery, setSearchQuery] = useState<string>('');
-    const [showAIModal, setShowAIModal] = useState<boolean>(false);
-    const [deletingTheme, setDeletingTheme] = useState<{ id: string; name: string } | null>(null);
+});
+
+export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({ onBack, onNext }) => {
+    const { gameState, selectTheme, allThemes, customThemes, addCustomTheme, deleteCustomTheme } = useGame();
+    const [selectedId, setSelectedId] = useState<string | null>(gameState.config.themeId || null);
+    const [tab, setTab] = useState('all');
+    const [isSearching, setIsSearching] = useState(false);
+    const [query, setQuery] = useState('');
+    const [showAI, setShowAI] = useState(false);
+    const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+    const { width } = useWindowDimensions();
 
     useAndroidBack(onBack);
 
-    const fadeAnim = useRef(new Animated.Value(0)).current;
-    const headerAnim = useRef(new Animated.Value(-15)).current;
+    const available = width - PADDING * 2;
+    const columns = Math.max(3, Math.floor((available + GAP) / (130 + GAP)));
+    const deckWidth = Math.floor((available - GAP * (columns - 1)) / columns);
 
-    useEffect(() => {
-        Animated.parallel([
-            Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }),
-            Animated.spring(headerAnim, { toValue: 0, friction: 8, tension: 50, useNativeDriver: true }),
-        ]).start();
-    }, []);
-
-    const { width } = useWindowDimensions();
-    const available = width - GRID_H_PADDING * 2;
-    const columns = Math.max(2, Math.floor((available + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP)));
-    const cardWidth = Math.floor((available - CARD_GAP * (columns - 1)) / columns);
-
-    const filteredThemes = useMemo(() => allThemes.filter((theme) => {
-        if (selectedTab === 'ai') {
-            if (!theme.isAiGenerated && !customThemes.some(ct => ct.id === theme.id)) return false;
-        } else if (selectedTab === 'popular') {
-            if (!['animales', 'comidas', 'peliculas', 'deportes', 'videojuegos'].includes(theme.id)) return false;
-        } else if (selectedTab === 'entertainment') {
-            if (!['peliculas', 'videojuegos', 'musica', 'superheroes'].includes(theme.id)) return false;
-        } else if (selectedTab === 'culture') {
-            if (!['paises', 'profesiones', 'lugares', 'objetos', 'ropa', 'biblia'].includes(theme.id)) return false;
-        } else if (selectedTab === 'local') {
-            if (!['costeno', 'shalom'].includes(theme.id)) return false;
-        }
-
-        if (searchQuery.trim().length > 0) {
-            const query = normalizeText(searchQuery);
+    const visibleThemes = useMemo(() => {
+        const allowed = TABS.find(t => t.id === tab)?.themes;
+        const search = normalizeText(query.trim());
+        return allThemes.filter(theme => {
+            if (tab === 'ai' && !theme.isAiGenerated && !customThemes.some(c => c.id === theme.id)) return false;
+            if (allowed && !allowed.includes(theme.id)) return false;
+            if (!search) return true;
             return (
-                normalizeText(theme.name).includes(query) ||
-                theme.words.some(w => normalizeText(w.word).includes(query))
+                normalizeText(theme.name).includes(search) ||
+                theme.words.some(w => normalizeText(w.word).includes(search))
             );
-        }
+        });
+    }, [allThemes, customThemes, tab, query]);
 
-        return true;
-    }), [allThemes, customThemes, selectedTab, searchQuery]);
-
-    const handleSelectTheme = useCallback((themeId: string) => {
+    const handleSelect = useCallback((themeId: string) => {
         Vibration.vibrate(20);
-        setSelectedThemeId(themeId);
+        setSelectedId(themeId);
     }, []);
 
     const handleAskDelete = useCallback((theme: Theme) => {
         Vibration.vibrate(15);
-        setDeletingTheme({ id: theme.id, name: theme.name });
+        setDeleting({ id: theme.id, name: theme.name });
     }, []);
 
     // Sortea dentro de lo que se esta viendo, para respetar categoria y busqueda
-    const handleRandomTheme = () => {
-        const options = filteredThemes.filter(t => t.id !== selectedThemeId);
+    const handleRandom = () => {
+        const options = visibleThemes.filter(t => t.id !== selectedId);
         if (options.length === 0) return;
-        handleSelectTheme(options[Math.floor(Math.random() * options.length)].id);
+        handleSelect(options[Math.floor(Math.random() * options.length)].id);
     };
+
+    const toggleSearch = () => {
+        setIsSearching(open => !open);
+        setQuery('');
+    };
+
+    const selectedTheme = allThemes.find(t => t.id === selectedId);
 
     const handleConfirm = () => {
-        if (selectedThemeId) {
-            const themeObj = allThemes.find(t => t.id === selectedThemeId);
-            selectTheme(themeObj || selectedThemeId);
-            onNext();
-        }
-    };
-
-    const handleThemeCreatedByAI = async (newTheme: Theme) => {
-        const updated = await addCustomTheme(newTheme);
-        setSelectedThemeId(newTheme.id);
-        selectTheme(newTheme, updated);
+        if (!selectedTheme) return;
+        selectTheme(selectedTheme);
         onNext();
     };
 
-    const handleThemeSaved = async (newTheme: Theme) => {
-        await addCustomTheme(newTheme);
-        setSelectedThemeId(newTheme.id);
+    const handleCreatedByAI = async (theme: Theme) => {
+        const updated = await addCustomTheme(theme);
+        setSelectedId(theme.id);
+        selectTheme(theme, updated);
+        onNext();
     };
 
-    const handleConfirmDelete = () => {
-        if (!deletingTheme) return;
+    const handleSavedByAI = async (theme: Theme) => {
+        await addCustomTheme(theme);
+        setSelectedId(theme.id);
+    };
+
+    const handleDelete = () => {
+        if (!deleting) return;
         Vibration.vibrate([0, 50, 50, 100]);
-        deleteCustomTheme(deletingTheme.id);
-        if (selectedThemeId === deletingTheme.id) {
-            setSelectedThemeId(null);
-        }
-        setDeletingTheme(null);
+        deleteCustomTheme(deleting.id);
+        if (selectedId === deleting.id) setSelectedId(null);
+        setDeleting(null);
     };
-
-    const selectedThemeObj = allThemes.find(t => t.id === selectedThemeId);
 
     return (
-        <View style={styles.container}>
-            <LinearGradient
-                colors={gradients.appBackground}
-                style={StyleSheet.absoluteFillObject}
-            />
+        <Screen>
+            <View style={styles.header}>
+                <TopBar label="Atrás" onPress={onBack}>
+                    <IconButton
+                        icon={isSearching ? 'close' : 'search'}
+                        label={isSearching ? 'Cerrar búsqueda' : 'Buscar temática'}
+                        onPress={toggleSearch}
+                    />
+                    <Button small label="Al azar" onPress={handleRandom} />
+                </TopBar>
+                {isSearching ? (
+                    <TextInput
+                        style={styles.search}
+                        value={query}
+                        onChangeText={setQuery}
+                        placeholder="Tema o palabra"
+                        placeholderTextColor={palette.muted}
+                        selectionColor={palette.red}
+                        autoFocus
+                        returnKeyType="search"
+                        accessibilityLabel="Buscar tema o palabra"
+                    />
+                ) : (
+                    <T kind="display" size={32} color={palette.paper} accessibilityRole="header">Elige una baraja</T>
+                )}
+            </View>
 
-            {/* Header */}
-            <Animated.View
-                style={[
-                    styles.header,
-                    { opacity: fadeAnim, transform: [{ translateY: headerAnim }] },
-                ]}
-            >
-                <View style={styles.topNavRow}>
-                    <TouchableOpacity accessibilityRole="button" style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-                        <Ionicons name="arrow-back" size={20} color={colors.textSecondary} />
-                        <Text style={styles.backButtonText}>Jugadores</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                        accessibilityRole="button"
-                        style={styles.headerBadge}
-                        onPress={handleRandomTheme}
-                        activeOpacity={0.75}
-                    >
-                        <Ionicons name="shuffle" size={16} color={colors.cyan} />
-                        <Text style={styles.headerBadgeText}>Al azar</Text>
-                    </TouchableOpacity>
-                </View>
-
-                <View style={styles.titleSection}>
-                    <Text style={styles.title}>Elige la Temática</Text>
-                    <Text style={styles.subtitle}>
-                        De aquí saldrá la palabra secreta
-                    </Text>
-                </View>
-            </Animated.View>
-
-            {/* Main Scroll Content */}
             <ScrollView
-                style={styles.scroll}
-                contentContainerStyle={styles.scrollContent}
+                style={styles.flex}
+                contentContainerStyle={styles.scroll}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
             >
-                {/* AI Theme Generator Banner */}
                 <TouchableOpacity
-                    accessibilityRole="button"
-                    style={styles.aiHeroBanner}
+                    style={styles.joker}
                     onPress={() => {
                         Vibration.vibrate(20);
-                        setShowAIModal(true);
+                        setShowAI(true);
                     }}
                     activeOpacity={0.85}
+                    accessibilityRole="button"
                 >
-                    <LinearGradient
-                        colors={['#7952FF', '#FF4D94', '#00F0FF']}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.aiHeroGradient}
-                    >
-                        <View style={styles.aiHeroInner}>
-                            <View style={styles.aiHeroIconBox}>
-                                <MaterialCommunityIcons name="robot" size={24} color="#FFFFFF" />
-                            </View>
-
-                            <View style={styles.aiHeroContent}>
-                                <Text style={styles.aiHeroTitle}>Crear Temática con IA</Text>
-                                <Text style={styles.aiHeroSubtitle}>
-                                    Genera palabras y pistas sobre cualquier tema al instante
-                                </Text>
-                            </View>
-
-                            <View style={styles.aiHeroArrow}>
-                                <Ionicons name="flash" size={16} color={colors.cyan} />
-                            </View>
-                        </View>
-                    </LinearGradient>
+                    <MaterialCommunityIcons name="star-four-points" size={34} color={palette.paper} />
+                    <View style={styles.flex}>
+                        <T kind="display" size={19} color={palette.paper}>Comodín</T>
+                        <T kind="medium" size={15} color={palette.paper}>La IA inventa el tema que quieras</T>
+                    </View>
                 </TouchableOpacity>
 
-                {/* Search Bar */}
-                <View style={styles.searchWrapper}>
-                    <Ionicons name="search-outline" size={18} color={colors.textMuted} style={{ marginRight: 8 }} />
-                    <TextInput
-                        style={styles.searchInput}
-                        placeholder="Buscar temática o palabra..."
-                        placeholderTextColor={colors.textMuted}
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                    />
-                    {searchQuery.length > 0 && (
-                        <TouchableOpacity accessibilityRole="button" onPress={() => setSearchQuery('')} hitSlop={12} accessibilityLabel="Borrar búsqueda" style={styles.searchClearBtn}>
-                            <Ionicons name="close-circle" size={16} color={colors.textMuted} />
-                        </TouchableOpacity>
-                    )}
-                </View>
-
-                {/* Category Pills */}
                 <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
-                    style={styles.tabsScroll}
+                    style={styles.tabs}
                     contentContainerStyle={styles.tabsRow}
+                    keyboardShouldPersistTaps="handled"
                 >
-                    {CATEGORY_TABS.map(tab => {
-                        const isActive = selectedTab === tab.id;
+                    {TABS.map(item => {
+                        const active = item.id === tab;
                         return (
                             <TouchableOpacity
-                                accessibilityRole="button"
-                                key={tab.id}
-                                style={[
-                                    styles.tabPill,
-                                    isActive && styles.tabPillActive,
-                                ]}
+                                key={item.id}
+                                style={[styles.tab, active && styles.tabActive]}
                                 onPress={() => {
                                     Vibration.vibrate(10);
-                                    setSelectedTab(tab.id);
+                                    setTab(item.id);
                                 }}
-                                accessibilityState={{ selected: isActive }}
                                 activeOpacity={0.75}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: active }}
                             >
-                                <Ionicons
-                                    name={tab.icon as any}
-                                    size={14}
-                                    color={isActive ? '#FFFFFF' : colors.textMuted}
-                                    style={{ marginRight: 6 }}
-                                />
-                                <Text
-                                    style={[
-                                        styles.tabPillText,
-                                        isActive && styles.tabPillTextActive,
-                                    ]}
-                                >
-                                    {tab.label}
-                                </Text>
+                                <T size={15} color={active ? palette.navy : palette.paper}>{item.label}</T>
                             </TouchableOpacity>
                         );
                     })}
                 </ScrollView>
 
-                {/* Themes Grid */}
-                <View style={styles.themesGrid}>
-                    {filteredThemes.length === 0 ? (
-                        <View style={styles.emptyState}>
-                            <Ionicons name="search-outline" size={40} color={colors.textDisabled} />
-                            <Text style={styles.emptyTitle}>No encontramos temáticas</Text>
-                            <Text style={styles.emptySubtitle}>
-                                Intenta con otro término o crea una personalizada con IA
-                            </Text>
-                            <TouchableOpacity
-                                accessibilityRole="button"
-                                style={styles.emptyCreateBtn}
-                                onPress={() => setShowAIModal(true)}
-                            >
-                                <MaterialCommunityIcons name="robot" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-                                <Text style={styles.emptyCreateText}>Crear con IA</Text>
-                            </TouchableOpacity>
-                        </View>
-                    ) : (
-                        filteredThemes.map(theme => (
-                            <ThemeCard
+                {visibleThemes.length === 0 ? (
+                    <View style={styles.empty}>
+                        <T kind="display" size={22} color={palette.paper} center>
+                            {tab === 'ai' && !query ? 'Aún no tienes temas propios' : 'No hay barajas así'}
+                        </T>
+                        <T kind="medium" color={palette.paper} center>Usa el comodín y la IA la crea por ti.</T>
+                    </View>
+                ) : (
+                    <View style={styles.grid}>
+                        {visibleThemes.map(theme => (
+                            <Deck
                                 key={theme.id}
                                 theme={theme}
-                                width={cardWidth}
-                                isSelected={selectedThemeId === theme.id}
-                                onSelect={handleSelectTheme}
+                                width={deckWidth}
+                                isSelected={theme.id === selectedId}
+                                onSelect={handleSelect}
                                 onDelete={handleAskDelete}
                             />
-                        ))
-                    )}
-                </View>
+                        ))}
+                    </View>
+                )}
             </ScrollView>
 
-            {/* Fixed Bottom CTA Bar */}
-            <View style={styles.bottomBar}>
-                <TouchableOpacity
-                    accessibilityRole="button"
-                    style={styles.confirmButton}
+            <View style={styles.footer}>
+                <Button
+                    label={selectedTheme ? `Repartir ${selectedTheme.name}` : 'Elige una baraja'}
+                    tone="paper"
+                    disabled={!selectedTheme}
                     onPress={handleConfirm}
-                    disabled={!selectedThemeObj}
-                    activeOpacity={0.85}
-                    accessibilityState={{ disabled: !selectedThemeObj }}
-                >
-                    <LinearGradient
-                        colors={selectedThemeObj ? gradients.primaryAction : ['#232635', '#1B1E2B']}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={styles.confirmButtonGradient}
-                    >
-                        <Text
-                            style={[styles.confirmButtonText, !selectedThemeObj && { color: colors.textMuted }]}
-                            numberOfLines={1}
-                        >
-                            {selectedThemeObj ? `Iniciar con ${selectedThemeObj.name}` : 'Elige una temática'}
-                        </Text>
-                        {selectedThemeObj ? <Ionicons name="arrow-forward" size={18} color="#FFFFFF" /> : null}
-                    </LinearGradient>
-                </TouchableOpacity>
+                />
             </View>
 
-            {/* AI Theme Modal */}
             <AIThemeModal
-                visible={showAIModal}
-                onClose={() => setShowAIModal(false)}
-                onThemeCreatedAndSelect={handleThemeCreatedByAI}
-                onThemeSaved={handleThemeSaved}
+                visible={showAI}
+                onClose={() => setShowAI(false)}
+                onThemeCreatedAndSelect={handleCreatedByAI}
+                onThemeSaved={handleSavedByAI}
             />
-
-            {/* Delete Theme Confirmation Modal */}
             <ConfirmModal
-                visible={deletingTheme !== null}
-                icon="trash-outline"
-                title="¿Eliminar temática?"
-                message={`"${deletingTheme?.name ?? ''}" se borrará de tus temas de IA. No se puede deshacer.`}
-                actions={[{ label: 'Eliminar', tone: 'danger', icon: 'trash-outline', onPress: handleConfirmDelete }]}
+                visible={deleting !== null}
+                title="¿Eliminar baraja?"
+                message={`"${deleting?.name ?? ''}" se borrará de tus temas. No se puede deshacer.`}
+                actions={[{ label: 'Eliminar', tone: 'danger', onPress: handleDelete }]}
                 cancelLabel="Conservar"
-                onCancel={() => setDeletingTheme(null)}
+                onCancel={() => setDeleting(null)}
             />
-        </View>
+        </Screen>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.bgDeep,
-    },
-    header: {
-        paddingTop: 12,
-        paddingHorizontal: 20,
-        paddingBottom: 12,
-    },
-    topNavRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 14,
-    },
-    backButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingVertical: 4,
-    },
-    backButtonText: {
-        color: colors.textSecondary,
-        fontSize: 14,
-        fontWeight: '700',
-    },
-    headerBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        minHeight: 36,
-        backgroundColor: colors.bgGlassHover,
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    headerBadgeText: {
-        color: colors.cyan,
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    titleSection: {
-        gap: 4,
-    },
-    title: {
-        fontSize: 26,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        letterSpacing: 0.3,
-    },
-    subtitle: {
-        fontSize: 13,
-        color: colors.textMuted,
-        lineHeight: 18,
-    },
-    scroll: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: GRID_H_PADDING,
-        paddingBottom: 24,
-    },
-    aiHeroBanner: {
-        borderRadius: 20,
-        overflow: 'hidden',
-        marginBottom: 14,
-    },
-    aiHeroGradient: {
-        padding: 2,
-    },
-    aiHeroInner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgCard,
-        borderRadius: 18,
-        padding: 14,
-        gap: 12,
-    },
-    aiHeroIconBox: {
-        width: 44,
-        height: 44,
-        borderRadius: 14,
-        backgroundColor: 'rgba(121, 82, 255, 0.25)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        position: 'relative',
-    },
-    aiHeroContent: {
-        flex: 1,
-    },
-    aiHeroTitle: {
-        fontSize: 15,
-        fontWeight: '800',
-        color: colors.textPrimary,
-    },
-    aiHeroSubtitle: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 1,
-    },
-    aiHeroArrow: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: colors.bgGlassHover,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    searchWrapper: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgCard,
-        borderRadius: 14,
-        paddingHorizontal: 12,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-        marginBottom: 12,
-        height: 44,
-    },
-    searchInput: {
-        flex: 1,
-        color: colors.textPrimary,
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    searchClearBtn: {
-        padding: 4,
-    },
-    tabsScroll: {
-        marginHorizontal: -GRID_H_PADDING,
-        flexGrow: 0,
-    },
-    tabsRow: {
-        paddingHorizontal: GRID_H_PADDING,
-        flexDirection: 'row',
-        gap: 8,
-        marginBottom: 14,
-    },
-    tabPill: {
-        minHeight: 40,
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgCard,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
+    flex: { flex: 1 },
+    header: { paddingHorizontal: PADDING, paddingTop: 12, paddingBottom: 12, gap: 8 },
+    search: {
+        minHeight: 48,
         borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    tabPillActive: {
-        backgroundColor: 'rgba(121, 82, 255, 0.25)',
-        borderColor: colors.primary,
-    },
-    tabPillText: {
-        color: colors.textMuted,
-        fontSize: 12,
-        fontWeight: '700',
-    },
-    tabPillTextActive: {
-        color: colors.textPrimary,
-        fontWeight: '900',
-    },
-    themesGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'flex-start',
-        gap: CARD_GAP,
-    },
-    themeCard: {
-        borderRadius: 18,
-        overflow: 'hidden',
-        borderWidth: 2,
-        borderColor: colors.borderSubtle,
-    },
-    themeCardGradient: {
-        padding: 14,
-        alignItems: 'center',
-        minHeight: 145,
-        justifyContent: 'center',
-        position: 'relative',
-    },
-    iconContainer: {
-        width: 50,
-        height: 50,
-        borderRadius: 16,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 8,
-    },
-    themeIcon: {
-        fontSize: 26,
-    },
-    themeName: {
-        fontSize: 14,
-        fontWeight: '800',
-        color: colors.textPrimary,
-        textAlign: 'center',
-        marginBottom: 4,
-    },
-    themeWordCount: {
-        fontSize: 12,
-        color: colors.textMuted,
-        fontWeight: '600',
-    },
-    selectedBadge: {
-        position: 'absolute',
-        top: 8,
-        right: 8,
-        width: 22,
-        height: 22,
-        borderRadius: 11,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    deleteCustomBtn: {
-        position: 'absolute',
-        top: 8,
-        left: 8,
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: 'rgba(255, 42, 85, 0.16)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    emptyState: {
-        width: '100%',
-        alignItems: 'center',
-        paddingVertical: 36,
-        gap: 8,
-    },
-    emptyTitle: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: colors.textPrimary,
-    },
-    emptySubtitle: {
-        fontSize: 12,
-        color: colors.textMuted,
-        textAlign: 'center',
-        marginBottom: 10,
-    },
-    emptyCreateBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.primary,
+        backgroundColor: palette.paper,
         paddingHorizontal: 16,
-        paddingVertical: 10,
-        borderRadius: 12,
+        fontFamily: fonts.bold,
+        fontSize: 17,
+        color: palette.navy,
     },
-    emptyCreateText: {
-        fontSize: 13,
-        fontWeight: '800',
-        color: '#FFFFFF',
-    },
-    bottomBar: {
-        paddingHorizontal: 20,
-        paddingTop: 12,
-        paddingBottom: 16,
-        backgroundColor: 'rgba(7, 8, 12, 0.95)',
-        borderTopWidth: 1,
-        borderTopColor: colors.borderSubtle,
-    },
-    confirmButton: {
+    scroll: { paddingHorizontal: PADDING, paddingBottom: 14 },
+    joker: {
+        minHeight: 74,
         borderRadius: 16,
-        overflow: 'hidden',
-    },
-    confirmButtonGradient: {
-        gap: 8,
-        paddingHorizontal: 16,
+        backgroundColor: palette.navy,
+        paddingHorizontal: 18,
+        paddingVertical: 12,
         flexDirection: 'row',
         alignItems: 'center',
+        gap: 14,
+    },
+    tabs: { marginHorizontal: -PADDING, marginVertical: 12, flexGrow: 0 },
+    tabsRow: { paddingHorizontal: PADDING, gap: 4 },
+    tab: { minHeight: 44, paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center' },
+    tabActive: { backgroundColor: palette.paper },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 16 },
+    deck: { flex: 1 },
+    // El borde rojo separa las cartas del mazo sin necesidad de sombras
+    deckCard: { position: 'absolute', borderRadius: 14, borderWidth: 2, borderColor: palette.red },
+    deckTop: {
+        left: 0,
+        top: 0,
+        right: STACK,
+        bottom: STACK,
+        alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 16,
+        gap: 8,
+        paddingTop: 14,
     },
-    confirmButtonText: {
-        flexShrink: 1,
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-        letterSpacing: 0.3,
+    deckCount: { position: 'absolute', left: 9, top: 5 },
+    delete: {
+        position: 'absolute',
+        right: STACK,
+        top: 0,
+        width: 40,
+        height: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
+    empty: { paddingVertical: 48, gap: 8 },
+    footer: { paddingHorizontal: PADDING, paddingTop: 10, paddingBottom: 16 },
 });

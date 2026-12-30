@@ -26,7 +26,7 @@ const messageForStatus = (status: number): string => {
 };
 
 // La respuesta es texto de un modelo: nada garantiza tipos, colores validos ni
-// que no repita palabras. Un color mal formado llegaba hasta LinearGradient.
+// que no repita palabras. El color se guarda aunque la interfaz ya no lo use.
 const toTheme = (parsed: any, topic: string): Theme => {
     const seen = new Set<string>();
     const words: WordEntry[] = (Array.isArray(parsed?.words) ? parsed.words : [])

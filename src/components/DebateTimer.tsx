@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, TouchableOpacity, Vibration, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Animated, StyleSheet, TouchableOpacity, Vibration, View } from 'react-native';
 import { Ionicons } from './icons';
+import { T } from './ui';
 import { DebateClock } from '../context/GameContext';
 import { useReducedMotion } from '../hooks/device';
-import { colors } from '../styles/colors';
+import { palette } from '../styles/theme';
 
 interface DebateTimerProps {
     targetSeconds: number; // 0 = sin limite, cuenta hacia arriba
@@ -17,7 +17,7 @@ const EXTRA_MS = 60000;
 const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
 };
 
 // Componente aparte para que cada segundo se repinte solo el reloj y no toda la
@@ -73,7 +73,7 @@ export const DebateTimer: React.FC<DebateTimerProps> = ({ targetSeconds, suspend
         if (!shouldPulse) return;
         const loop = Animated.loop(
             Animated.sequence([
-                Animated.timing(pulseAnim, { toValue: 1.04, duration: 900, useNativeDriver: true }),
+                Animated.timing(pulseAnim, { toValue: 1.03, duration: 900, useNativeDriver: true }),
                 Animated.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
             ])
         );
@@ -97,109 +97,61 @@ export const DebateTimer: React.FC<DebateTimerProps> = ({ targetSeconds, suspend
         else setIsRunning(running => !running);
     };
 
-    const accent = isEnded ? colors.impostor : isNearEnd ? colors.warning : colors.textPrimary;
     const action = isEnded ? 'Añadir 1 minuto' : isRunning ? 'Toca para pausar' : 'Toca para reanudar';
+    const paper = isEnded ? palette.navy : palette.paper;
+    const ink = isEnded ? palette.paper : palette.navy;
+    const remaining = isCountdown ? Math.min(1, (seconds * 1000) / totalMs()) : 0;
 
     return (
-        <View style={styles.section}>
-            <TouchableOpacity
-                onPress={handlePress}
-                activeOpacity={0.88}
-                accessibilityRole="button"
-                accessibilityLabel={`Tiempo de debate ${formatTime(seconds)}. ${action}`}
-            >
-                <Animated.View
-                    style={[
-                        styles.dialOuter,
-                        {
-                            transform: [{ scale: pulseAnim }],
-                            borderColor: isEnded
-                                ? colors.impostor
-                                : isNearEnd
-                                ? colors.warning
-                                : isRunning
-                                ? colors.borderGlow
-                                : colors.borderSubtle,
-                        },
-                    ]}
-                >
-                    <LinearGradient
-                        colors={
-                            isEnded
-                                ? ['#2E0B12', '#140508']
-                                : isNearEnd
-                                ? ['#2E1805', '#140B02']
-                                : [colors.bgElevated, colors.bgCard]
-                        }
-                        style={styles.dialInner}
-                    >
-                        <Text style={[styles.clockText, { color: accent }]} maxFontSizeMultiplier={1.2}>
-                            {formatTime(seconds)}
-                        </Text>
-                        <View style={styles.statusPill}>
-                            <Ionicons
-                                name={isEnded ? 'add' : isRunning ? 'pause' : 'play'}
-                                size={12}
-                                color={colors.textSecondary}
-                                style={{ marginRight: 4 }}
-                            />
-                            <Text style={styles.statusText} maxFontSizeMultiplier={1.2}>
-                                {action}
-                            </Text>
-                        </View>
-                    </LinearGradient>
-                </Animated.View>
-            </TouchableOpacity>
+        <TouchableOpacity
+            style={[styles.card, { backgroundColor: paper }]}
+            onPress={handlePress}
+            activeOpacity={0.9}
+            accessibilityRole="button"
+            accessibilityLabel={`Tiempo de debate ${formatTime(seconds)}. ${action}`}
+        >
             {isEnded ? (
-                <Text style={styles.endedText} accessibilityLiveRegion="polite">
-                    ¡Tiempo agotado! Es hora de votar.
-                </Text>
+                <T size={18} color={ink} accessibilityLiveRegion="polite">Se acabó el tiempo</T>
             ) : null}
-        </View>
+            <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
+                <T
+                    kind="display"
+                    size={96}
+                    color={isNearEnd ? palette.red : ink}
+                    center
+                    allowFontScaling={false}
+                    style={styles.clock}
+                >
+                    {formatTime(seconds)}
+                </T>
+            </Animated.View>
+            <View style={styles.action}>
+                <Ionicons name={isEnded ? 'add' : isRunning ? 'pause' : 'play'} size={20} color={ink} />
+                <T size={17} color={ink}>{action}</T>
+            </View>
+            {isCountdown ? (
+                <View
+                    style={[
+                        styles.bar,
+                        { width: `${remaining * 100}%` },
+                    ]}
+                />
+            ) : null}
+        </TouchableOpacity>
     );
 };
 
 const styles = StyleSheet.create({
-    section: {
+    card: {
+        flexGrow: 1,
+        minHeight: 206,
+        borderRadius: 22,
+        overflow: 'hidden',
         alignItems: 'center',
-        marginVertical: 6,
-    },
-    dialOuter: {
-        width: 170,
-        height: 170,
-        borderRadius: 85,
-        borderWidth: 2,
-        padding: 4,
-    },
-    dialInner: {
-        flex: 1,
-        borderRadius: 80,
         justifyContent: 'center',
-        alignItems: 'center',
+        gap: 6,
     },
-    clockText: {
-        fontSize: 38,
-        fontWeight: '900',
-        fontVariant: ['tabular-nums'],
-    },
-    statusPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgGlassHover,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 8,
-        marginTop: 6,
-    },
-    statusText: {
-        fontSize: 12,
-        color: colors.textSecondary,
-        fontWeight: '700',
-    },
-    endedText: {
-        marginTop: 10,
-        fontSize: 13,
-        fontWeight: '800',
-        color: colors.impostorLight,
-    },
+    clock: { fontVariant: ['tabular-nums'] },
+    action: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    bar: { position: 'absolute', left: 0, bottom: 0, height: 14, backgroundColor: palette.navy },
 });

@@ -45,7 +45,7 @@
 - 🎲 **Ruleta "¿Quién Empieza?":** Seleccionador aleatorio animado para decidir quién abre la ronda de preguntas.
 - 🗳️ **Sistema de Votación y Escrutinio:** Votación secreta o abierta por turnos, recuento automático y desempates.
 - 💥 **Revelación Dramática de Resultados:** Animaciones de expulsión, estadísticas de la partida e historial completo de quién votó a quién.
-- 🎨 **Diseño Cyberpunk / Dark OLED:** Estética visual con gradientes de neón, microinteracciones hápticas y soporte multidispositivo.
+- 🎨 **Diseño Baraja:** Todo son cartas en dos tintas (rojo y azul marino) sobre papel. Las cartas de tripulante e impostor tienen la misma forma y colores para que nadie adivine el rol de reojo.
 
 ---
 
@@ -115,7 +115,7 @@ graph TD
 
 - **Framework:** [React Native](https://reactnative.dev/) `0.81.5` con [Expo](https://expo.dev/) `~54.0.37`
 - **Lenguaje:** [TypeScript](https://www.typescriptlang.org/) `~5.9.2`
-- **Componentes UI & Animaciones:** `Animated` API de React Native, `expo-linear-gradient`, `@expo/vector-icons`
+- **Componentes UI & Animaciones:** `Animated` API de React Native, `expo-font`, `@expo/vector-icons`
 - **Almacenamiento Local:** `@react-native-async-storage/async-storage`
 - **Inteligencia Artificial:** [Groq API](https://groq.com/) para generación instantánea de palabras y temáticas en formato JSON estructurado
 - **Actualizaciones en Caliente:** `expo-updates` (OTA Updates)
@@ -149,7 +149,7 @@ impostor-game/
 │   │   ├── aiThemeService.ts          # Cliente API de Groq
 │   │   └── storageService.ts          # Abstracción de AsyncStorage
 │   ├── styles/
-│   │   └── colors.ts          # Paleta de colores Dark / Neon y gradientes
+│   │   └── theme.ts           # Colores, tipografías y ajuste de texto
 │   └── types/
 │       └── game.ts            # Interfaces TypeScript del modelo de juego
 ├── App.tsx                    # Punto de entrada, ErrorBoundary y navegación

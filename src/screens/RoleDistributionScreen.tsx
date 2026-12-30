@@ -1,21 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    Animated,
-    Vibration,
-    Pressable,
-} from 'react-native';
-
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from '../components/icons';
-import { useGame } from '../context/GameContext';
-import { colors, gradients } from '../styles/colors';
-import { useAndroidBack, useReducedMotion } from '../hooks/device';
+import { Animated, Pressable, StyleSheet, Text, Vibration, View, useWindowDimensions } from 'react-native';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { PlayerAvatar } from '../components/PlayerAvatar';
+import { Card, CardBack, Mask, Screen, T, TopBar, cornerFor } from '../components/ui';
+import { useGame } from '../context/GameContext';
+import { useAndroidBack, useReducedMotion } from '../hooks/device';
+import { fitLine, fitSize, fonts, palette } from '../styles/theme';
 
 interface RoleDistributionScreenProps {
     onBack: () => void;
@@ -47,44 +36,21 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
     const [showExitModal, setShowExitModal] = useState<boolean>(false);
     const [canAdvance, setCanAdvance] = useState<boolean>(false);
     const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const pulseLoop = useRef<Animated.CompositeAnimation | null>(null);
 
-    const currentThemeData = allThemes.find(t => t.id === gameState.config.themeId);
     const [cardState, setCardState] = useState<CardState>('waiting');
     const cardStateRef = useRef<CardState>('waiting');
 
     const holdProgress = useRef(new Animated.Value(0)).current;
-    const cardOpacity = useRef(new Animated.Value(1)).current;
-    const revealOpacity = useRef(new Animated.Value(0)).current;
-    const cardScale = useRef(new Animated.Value(1)).current;
-    const fadeAnim = useRef(new Animated.Value(0)).current;
-    const pulseAnim = useRef(new Animated.Value(1)).current;
+    // 0 = boca abajo, 1 = boca arriba. Se voltea estrechando la carta hasta
+    // desaparecer y ensanchando la otra cara: rotateY recorta mal en Android.
+    const flip = useRef(new Animated.Value(0)).current;
 
     const reducedMotion = useReducedMotion();
+    const { width, height } = useWindowDimensions();
     const currentPlayer = getCurrentPlayer();
-    const currentTheme = currentThemeData;
     const isUndercoverMode = gameState.config.gameMode === 'undercover';
-    const hasHints = !currentThemeData?.noHints && (gameState.config.allowHints ?? true);
-    const progress = ((gameState.currentPlayerIndex + 1) / gameState.players.length) * 100;
-
-    useEffect(() => {
-        Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
-
-        pulseLoop.current?.stop();
-        pulseAnim.setValue(1);
-        if (reducedMotion) return;
-        pulseLoop.current = Animated.loop(
-            Animated.sequence([
-                Animated.timing(pulseAnim, { toValue: 1.05, duration: 900, useNativeDriver: true }),
-                Animated.timing(pulseAnim, { toValue: 0.96, duration: 900, useNativeDriver: true }),
-            ])
-        );
-        pulseLoop.current.start();
-
-        return () => {
-            pulseLoop.current?.stop();
-        };
-    }, [gameState.currentPlayerIndex, reducedMotion]);
+    const theme = allThemes.find(t => t.id === gameState.config.themeId);
+    const hasHints = !theme?.noHints && (gameState.config.allowHints ?? true);
 
     const resetToWaiting = () => {
         cardStateRef.current = 'waiting';
@@ -94,9 +60,8 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
             clearTimeout(advanceTimer.current);
             advanceTimer.current = null;
         }
-        cardOpacity.setValue(1);
-        revealOpacity.setValue(0);
-        cardScale.setValue(1);
+        flip.stopAnimation();
+        flip.setValue(0);
         holdProgress.setValue(0);
     };
 
@@ -151,15 +116,8 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
             advanceTimer.current = null;
         }, ADVANCE_LOCK_MS);
 
-        Animated.parallel([
-            Animated.timing(cardOpacity, { toValue: 0, duration: 260, useNativeDriver: true }),
-            Animated.timing(cardScale, { toValue: 0.94, duration: 260, useNativeDriver: true }),
-        ]).start(() => {
-            Animated.parallel([
-                Animated.timing(revealOpacity, { toValue: 1, duration: 420, useNativeDriver: true }),
-                Animated.spring(cardScale, { toValue: 1, friction: 7, tension: 50, useNativeDriver: true }),
-            ]).start();
-        });
+        if (reducedMotion) flip.setValue(1);
+        else Animated.timing(flip, { toValue: 1, duration: 420, useNativeDriver: true }).start();
 
         // Misma vibracion para todos: una distinta delataba al impostor.
         Vibration.vibrate(60);
@@ -204,515 +162,192 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
 
     if (!currentPlayer) return null;
 
+    // Las dos caras posibles tienen la misma forma y los mismos colores: de reojo
+    // no se distingue a un impostor de un tripulante.
     const isClassicImpostor = currentPlayer.isImpostor && !isUndercoverMode;
+    const hint = isClassicImpostor && hasHints ? currentPlayer.hint : '';
+    const face = isClassicImpostor
+        ? {
+              role: 'Eres el impostor',
+              intro: hint ? 'No sabes la palabra. Tu pista:' : 'No sabes la palabra',
+              word: hint || '???',
+              advice: 'Disimula y descubre qué es',
+          }
+        : {
+              role: 'Eres tripulante',
+              intro: isUndercoverMode ? 'Tu palabra es' : 'La palabra es',
+              word: currentPlayer.word || gameState.secretWord,
+              advice: 'Da pistas sin regalar la palabra',
+          };
+    // Boca abajo la carta va en blanco: al pasar de jugador no puede asomar la
+    // palabra siguiente ni un instante.
+    const isFaceDown = cardState === 'waiting';
+    const isShort = height < 720;
+    const cardTextWidth = Math.min(width - 40, 420) - 48;
 
     return (
-        <View style={styles.container}>
-            <LinearGradient
-                colors={gradients.appBackground}
-                style={StyleSheet.absoluteFillObject}
-            />
-
+        <Screen>
             <ConfirmModal
                 visible={showExitModal}
-                icon="exit-outline"
                 title="¿Salir del reparto?"
                 message="Los roles de esta partida se pierden. Los nombres y ajustes se conservan."
                 actions={[
-                    { label: 'Cambiar temática', tone: 'primary', icon: 'grid-outline', onPress: handleChangeTheme },
-                    { label: 'Volver al inicio', tone: 'danger', icon: 'home-outline', onPress: handleResetAll },
+                    { label: 'Cambiar baraja', tone: 'primary', onPress: handleChangeTheme },
+                    { label: 'Volver al inicio', tone: 'danger', onPress: handleResetAll },
                 ]}
                 cancelLabel="Seguir repartiendo"
                 onCancel={() => setShowExitModal(false)}
             />
 
+            <View style={styles.content}>
+                <TopBar label="Salir" icon="close" onPress={handleOpenExitModal}>
+                    <T color={palette.paper}>
+                        Carta {gameState.currentPlayerIndex + 1} de {gameState.players.length}
+                    </T>
+                </TopBar>
 
-            <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
-                {/* Top Nav with Close / Exit Button */}
-                <View style={styles.topNav}>
-                    <TouchableOpacity
-                        accessibilityRole="button"
-                        style={styles.exitBtn}
-                        onPress={handleOpenExitModal}
-                        activeOpacity={0.7}
-                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                <View style={styles.player}>
+                    <T
+                        kind="display"
+                        size={fitLine(currentPlayer.name, width - 48, isShort ? 34 : 42, 20)}
+                        color={palette.paper}
+                        center
+                        numberOfLines={1}
+                        accessibilityRole="header"
                     >
-                        <Ionicons name="close" size={18} color={colors.textSecondary} />
-                        <Text style={styles.exitBtnText}>Salir</Text>
-                    </TouchableOpacity>
-
-                    <View style={styles.themeTag}>
-                        <Text style={styles.themeIcon}>{currentTheme?.icon || '🎭'}</Text>
-                        <Text style={styles.themeName} numberOfLines={1}>{currentTheme?.name}</Text>
-                    </View>
-                </View>
-
-                {/* Header Progress */}
-                <View style={styles.header}>
-                    <View style={styles.progressSection}>
-                        <View style={styles.progressBar}>
-                            <View style={[styles.progressFill, { width: `${progress}%` }]} />
-                        </View>
-                        <Text style={styles.progressText}>
-                            Jugador {gameState.currentPlayerIndex + 1} de {gameState.players.length}
-                        </Text>
-                    </View>
-                </View>
-
-
-                {/* Player Header Avatar */}
-                <View style={styles.playerSection}>
-                    <PlayerAvatar name={currentPlayer.name} index={currentPlayer.id} size={56} />
-                    <Text style={styles.playerName} numberOfLines={1}>{currentPlayer.name}</Text>
-                    <Text style={styles.playerInstruction}>
+                        {currentPlayer.name}
+                    </T>
+                    <T kind="medium" size={17} color={palette.paper} center>
                         {cardState === 'waiting' && 'Que nadie más vea la pantalla'}
-                        {cardState === 'revealing' && 'No sueltes todavía...'}
-                        {cardState === 'revealed' && 'Memoriza tu rol y palabra en secreto'}
-                    </Text>
+                        {cardState === 'revealing' && 'No sueltes todavía'}
+                        {cardState === 'revealed' && 'Memoriza tu carta'}
+                    </T>
                 </View>
 
-                {/* Card Container */}
-                <View style={styles.cardContainer}>
-                    {/* Hidden Card Front */}
+                <View style={styles.table}>
                     <Animated.View
+                        accessibilityElementsHidden={cardState === 'revealed'}
+                        importantForAccessibility={cardState === 'revealed' ? 'no-hide-descendants' : 'yes'}
                         style={[
-                            styles.card,
+                            styles.side,
                             {
-                                opacity: cardOpacity,
-                                transform: [{ scale: cardState === 'waiting' ? pulseAnim : cardScale }],
+                                opacity: flip.interpolate({ inputRange: [0, 0.5, 0.51, 1], outputRange: [1, 1, 0, 0] }),
+                                transform: [
+                                    { scaleX: flip.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.02, 0.02] }) },
+                                ],
                             },
                         ]}
                     >
-                        <TouchableOpacity
-                            accessibilityRole="button"
-                            style={styles.cardTouchable}
+                        <Pressable
+                            style={styles.flex}
                             onPressIn={startHold}
                             onPressOut={cancelHold}
-                            activeOpacity={1}
                             disabled={cardState === 'revealed'}
+                            accessibilityRole="button"
+                            accessibilityLabel="Carta boca abajo. Mantén presionado para voltearla"
                         >
-                            <LinearGradient
-                                colors={['#171A27', '#10121B']}
-                                style={styles.cardGradient}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 0, y: 1 }}
-                            >
-                                <View style={styles.scanIconCircle}>
-                                    <MaterialCommunityIcons name="fingerprint" size={60} color={colors.primaryLight} />
-                                </View>
-
-                                <Text style={styles.cardHiddenTitle}>IDENTIDAD PRIVADA</Text>
-                                <Text style={styles.cardHiddenText}>
-                                    {cardState === 'waiting' ? 'Mantén presionado para ver tu rol' : 'Revelando tu rol...'}
-                                </Text>
-
-                                <View style={styles.holdProgressContainer}>
-                                    <View style={styles.holdProgressBg}>
-                                        <Animated.View style={[styles.holdProgressBar, { width: progressWidth }]}>
-                                            <LinearGradient
-                                                colors={['#7952FF', '#00F0FF']}
-                                                start={{ x: 0, y: 0 }}
-                                                end={{ x: 1, y: 0 }}
-                                                style={StyleSheet.absoluteFillObject}
-                                            />
-                                        </Animated.View>
-                                    </View>
-                                </View>
-                            </LinearGradient>
-                        </TouchableOpacity>
+                            <CardBack style={styles.flex} emblem={isShort ? 112 : 148}>
+                                <Animated.View style={[styles.hold, { width: progressWidth }]} />
+                            </CardBack>
+                        </Pressable>
                     </Animated.View>
 
-                    {/* Revealed Card Back */}
                     <Animated.View
+                        pointerEvents="none"
+                        accessibilityElementsHidden={cardState !== 'revealed'}
+                        importantForAccessibility={cardState === 'revealed' ? 'yes' : 'no-hide-descendants'}
                         style={[
-                            styles.card,
-                            styles.cardRevealed,
+                            styles.side,
                             {
-                                opacity: revealOpacity,
-                                transform: [{ scale: cardScale }],
+                                opacity: flip.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [0, 0, 1, 1] }),
+                                transform: [
+                                    { scaleX: flip.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.02, 0.02, 1] }) },
+                                ],
                             },
                         ]}
                     >
-                        <LinearGradient
-                            colors={
-                                isClassicImpostor
-                                    ? ['#261016', '#14080B']
-                                    : ['#0E1826', '#090F1A']
-                            }
-                            style={[
-                                styles.cardGradient,
-                                { borderColor: isClassicImpostor ? colors.impostor : colors.cyan },
-                            ]}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 0, y: 1 }}
+                        <Card
+                            corner={cornerFor(currentPlayer.name, currentPlayer.id)}
+                            cornerSize={isShort ? 26 : 34}
+                            style={styles.face}
                         >
-                            <View style={styles.roleContent}>
-                                <View
-                                    style={[
-                                        styles.roleIconCircle,
-                                        { backgroundColor: isClassicImpostor ? 'rgba(255, 42, 85, 0.2)' : 'rgba(0, 240, 255, 0.2)' },
-                                    ]}
+                            <Mask index={currentPlayer.id} size={isShort ? 72 : 132} />
+                            <T size={isShort ? 19 : 22} center>{isFaceDown ? ' ' : face.role}</T>
+                            <View style={styles.word}>
+                                <T kind="medium" center>{isFaceDown ? ' ' : face.intro}</T>
+                                <T
+                                    kind="display"
+                                    size={fitSize(face.word, cardTextWidth, isShort ? 40 : 54, 20)}
+                                    center
+                                    maxFontSizeMultiplier={1}
                                 >
-                                    {isClassicImpostor ? (
-                                        <MaterialCommunityIcons name="incognito" size={36} color={colors.impostor} />
-                                    ) : (
-                                        <Ionicons name="shield-checkmark" size={36} color={colors.cyan} />
-                                    )}
-                                </View>
-
-                                <Text
-                                    style={[
-                                        styles.roleTitle,
-                                        { color: isClassicImpostor ? colors.impostor : colors.cyan },
-                                    ]}
-                                >
-                                    {isClassicImpostor ? 'IMPOSTOR' : 'TRIPULANTE'}
-                                </Text>
-
-                                <View style={styles.wordDisplayBox}>
-                                    <Text style={styles.wordDisplayLabel}>
-                                        {isClassicImpostor ? 'TU SITUACIÓN' : 'TU PALABRA SECRETA'}
-                                    </Text>
-                                    <Text style={styles.wordDisplayText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6}>
-                                        {currentPlayer.word || (isClassicImpostor ? '???' : (gameState.secretWord || 'Palabra'))}
-                                    </Text>
-
-                                </View>
-
-                                {isClassicImpostor ? (
-                                    <View style={styles.impostorWarningBox}>
-                                        <Text style={styles.impostorWarningTitle}>NO CONOCES LA PALABRA</Text>
-                                        {hasHints && currentPlayer.hint ? (
-                                            <View style={styles.hintLine}>
-                                                <Text style={styles.hintPrefix}>Tu pista: </Text>
-                                                <Text style={styles.hintHighlight}>{currentPlayer.hint}</Text>
-                                            </View>
-                                        ) : null}
-                                    </View>
-                                ) : (
-                                    <View style={styles.crewmateRuleBox}>
-                                        <Text style={styles.crewmateRuleText}>
-                                            {isUndercoverMode
-                                                ? 'Da pistas ingeniosas sin hacerte notar'
-                                                : 'Da pistas sin regalar la palabra'}
-                                        </Text>
-                                    </View>
-                                )}
+                                    {isFaceDown ? ' ' : face.word}
+                                </T>
                             </View>
-                        </LinearGradient>
+                            <T kind="medium" center>{isFaceDown ? ' ' : face.advice}</T>
+                        </Card>
                     </Animated.View>
                 </View>
 
-                {/* Bottom Trigger Button */}
                 {/* Estructura deliberadamente minima, igual a la version de abril que
-                    funcionaba: fondo solido y UN SOLO <Text> como hijo directo.
-                    Sin LinearGradient, sin iconos de @expo/vector-icons, sin View
-                    envolvente ni fragmentos. En el dispositivo se pintaba el fondo del
-                    boton pero NINGUNO de sus hijos, asi que se eliminan todas las
-                    piezas que podian estar causandolo. */}
+                    funcionaba: fondo solido y UN SOLO <Text> como hijo directo, siempre
+                    montado. En el dispositivo se pintaba el fondo del boton pero NINGUNO
+                    de sus hijos, asi que no se usa aqui el Button compartido. */}
                 <View style={styles.bottomBar}>
                     <Pressable
                         style={[
                             styles.bottomBtn,
-                            cardState === 'revealed' && !canAdvance
-                                ? styles.bottomBtnLocked
-                                : styles.bottomBtnActive,
+                            cardState === 'revealed' && !canAdvance ? styles.bottomBtnLocked : styles.bottomBtnActive,
                         ]}
                         onPressIn={cardState !== 'revealed' ? startHold : undefined}
                         onPressOut={cardState !== 'revealed' ? cancelHold : undefined}
                         onPress={cardState === 'revealed' ? handleNext : undefined}
                         disabled={cardState === 'revealed' && !canAdvance}
+                        accessibilityRole="button"
                     >
-                        <Text
-                            style={
-                                cardState === 'revealed' && !canAdvance
-                                    ? styles.bottomBtnTextLocked
-                                    : styles.bottomBtnText
-                            }
-                        >
+                        <Text style={styles.bottomBtnText} maxFontSizeMultiplier={1.2}>
                             {cardState === 'waiting'
-                                ? 'MANTÉN PRESIONADO'
+                                ? 'Mantén para voltear'
                                 : cardState === 'revealing'
-                                    ? 'REVELANDO...'
+                                    ? 'Volteando...'
                                     : !canAdvance
-                                        ? 'Memoriza tu palabra...'
+                                        ? 'Memoriza tu carta'
                                         : gameState.currentPlayerIndex === gameState.players.length - 1
-                                            ? '¡Comenzar Debate!  →'
-                                            : 'Siguiente Jugador  →'}
+                                            ? 'Empezar el debate'
+                                            : 'Pasar el teléfono'}
                         </Text>
                     </Pressable>
                 </View>
-            </Animated.View>
-        </View>
+            </View>
+        </Screen>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.bgDeep,
-    },
-    content: {
-        flex: 1,
-        paddingHorizontal: 20,
-        paddingTop: 16,
-    },
-    topNav: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 12,
-    },
-    exitBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgGlassHover,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 10,
-        gap: 4,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    exitBtnText: {
-        fontSize: 12,
-        fontWeight: '700',
-        color: colors.textSecondary,
-    },
-    header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    progressSection: {
-        flex: 1,
-    },
-
-    progressBar: {
-        height: 4,
-        backgroundColor: colors.bgElevated,
-        borderRadius: 2,
-        overflow: 'hidden',
-        marginBottom: 6,
-    },
-    progressFill: {
-        height: '100%',
-        backgroundColor: colors.cyan,
-    },
-    progressText: {
-        fontSize: 12,
-        color: colors.textMuted,
-        fontWeight: '600',
-    },
-    themeTag: {
-        flexShrink: 1,
-        marginLeft: 12,
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgCard,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 12,
-        gap: 6,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    themeIcon: {
-        fontSize: 14,
-    },
-    themeName: {
-        flexShrink: 1,
-        fontSize: 12,
-        color: colors.textSecondary,
-        fontWeight: '800',
-    },
-    playerSection: {
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    playerName: {
-        marginTop: 10,
-        fontSize: 22,
-        fontWeight: '900',
-        color: colors.textPrimary,
-    },
-    playerInstruction: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 2,
-        textAlign: 'center',
-    },
-    cardContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    card: {
-        width: '100%',
-        maxWidth: 420,
-        minHeight: 275,
-        borderRadius: 24,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        overflow: 'hidden',
-    },
-    cardRevealed: {
-        position: 'absolute',
-    },
-    cardTouchable: {
-        flex: 1,
-    },
-    cardGradient: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 24,
-        borderRadius: 24,
-    },
-    scanIconCircle: {
-        width: 84,
-        height: 84,
-        borderRadius: 42,
-        backgroundColor: colors.bgGlassHover,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    cardHiddenTitle: {
-        fontSize: 11,
-        fontWeight: '900',
-        color: colors.textMuted,
-        letterSpacing: 2,
-        marginBottom: 4,
-    },
-    cardHiddenText: {
-        fontSize: 14,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        marginBottom: 20,
-        fontWeight: '600',
-    },
-    holdProgressContainer: {
-        width: '75%',
-    },
-    holdProgressBg: {
-        height: 6,
-        backgroundColor: colors.bgGlass,
-        borderRadius: 3,
-        overflow: 'hidden',
-    },
-    holdProgressBar: {
-        height: '100%',
-    },
-    roleContent: {
-        alignItems: 'center',
-        width: '100%',
-    },
-    roleIconCircle: {
-        width: 68,
-        height: 68,
-        borderRadius: 34,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 12,
-    },
-    roleTitle: {
-        fontSize: 24,
-        fontWeight: '900',
-        letterSpacing: 2,
-        marginBottom: 16,
-    },
-    wordDisplayBox: {
-        width: '100%',
-        backgroundColor: colors.bgDeep,
-        borderRadius: 16,
-        padding: 16,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-        marginBottom: 12,
-    },
-    wordDisplayLabel: {
-        fontSize: 11,
-        fontWeight: '900',
-        color: colors.textMuted,
-        letterSpacing: 1.5,
-        marginBottom: 6,
-    },
-    wordDisplayText: {
-        fontSize: 28,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        textAlign: 'center',
-    },
-    impostorWarningBox: {
-        alignItems: 'center',
-        gap: 4,
-    },
-    impostorWarningTitle: {
-        fontSize: 11,
-        fontWeight: '900',
-        color: colors.impostor,
-        letterSpacing: 1,
-    },
-    hintLine: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    hintPrefix: {
-        fontSize: 15,
-        color: colors.textMuted,
-    },
-    hintHighlight: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: colors.warning,
-    },
-    crewmateRuleBox: {
-        alignItems: 'center',
-    },
-    crewmateRuleText: {
-        fontSize: 12,
-        color: colors.textMuted,
-        textAlign: 'center',
-    },
+    flex: { flex: 1 },
+    content: { flex: 1, paddingHorizontal: 20, paddingTop: 12 },
+    player: { gap: 4, paddingTop: 6, paddingBottom: 16 },
+    table: { flex: 1, width: '100%', maxWidth: 420, alignSelf: 'center' },
+    side: { ...StyleSheet.absoluteFillObject },
+    face: { flex: 1, borderRadius: 22, paddingHorizontal: 24, gap: 16 },
+    word: { gap: 4, alignSelf: 'stretch' },
+    hold: { position: 'absolute', left: 0, bottom: 0, height: 16, backgroundColor: palette.red },
     bottomBar: {
-        paddingVertical: 18,
+        paddingTop: 18,
+        paddingBottom: 16,
         // Blindaje: sin esto la barra puede quedar comprimida o empujada fuera de
         // pantalla en telefonos bajos, ocultando el boton de avanzar.
         flexShrink: 0,
     },
     bottomBtn: {
-        borderRadius: 16,
+        borderRadius: 14,
         // Altura propia: no depende del texto para existir.
-        minHeight: 52,
+        minHeight: 60,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 16,
         paddingHorizontal: 16,
     },
-    bottomBtnActive: {
-        backgroundColor: '#7952FF',
-    },
-    bottomBtnLocked: {
-        backgroundColor: '#2A2A3E',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    bottomBtnText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-        textAlign: 'center',
-    },
-    bottomBtnTextLocked: {
-        fontSize: 15,
-        fontWeight: '800',
-        color: colors.textSecondary,
-        textAlign: 'center',
-    },
+    bottomBtnActive: { backgroundColor: palette.navy },
+    bottomBtnLocked: { backgroundColor: palette.redDark },
+    bottomBtnText: { fontFamily: fonts.display, fontSize: 19, color: palette.paper, textAlign: 'center' },
 });
-

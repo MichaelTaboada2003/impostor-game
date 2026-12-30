@@ -1,344 +1,175 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    TextInput,
-    ScrollView,
-    Animated,
     KeyboardAvoidingView,
     Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    TextInput,
     Vibration,
+    View,
+    useWindowDimensions,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '../components/icons';
-import { useGame, defaultPlayerName, isDefaultPlayerName } from '../context/GameContext';
-import { PlayerAvatar } from '../components/PlayerAvatar';
+import { Button, Card, Mask, Screen, T, TopBar, cornerFor } from '../components/ui';
 import { SavedGroupsModal } from '../components/SavedGroupsModal';
-import { colors, gradients } from '../styles/colors';
-import { PlayerGroup } from '../types/game';
+import { useGame, defaultPlayerName, isDefaultPlayerName } from '../context/GameContext';
 import { useAndroidBack } from '../hooks/device';
+import { fitLine, fonts, palette } from '../styles/theme';
 
 interface PlayerNamesScreenProps {
     onBack: () => void;
     onNext: () => void;
 }
 
-export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
-    onBack,
-    onNext,
-}) => {
-    const {
-        gameState,
-        playerNames,
-        setPlayerName,
-        savedGroups,
-        saveCurrentGroup,
-        loadGroup,
-        updateGroup,
-        deleteGroup,
-    } = useGame();
+const GAP = 14;
+const PADDING = 20;
+const TILT = ['-1.6deg', '1.3deg', '1.2deg', '-1.5deg'];
 
-    const [showGroupsModal, setShowGroupsModal] = useState(false);
+// Un nombre larguisimo no cabe en Alfa Slab a tamano legible: pasa a Archivo, mas
+// estrecha. Un TextInput no se encoge solo como un Text.
+const nameStyle = (name: string, width: number) => {
+    const size = fitLine(name, width, 19, 0);
+    return size >= 13 ? { fontSize: size } : { fontSize: 13, fontFamily: fonts.bold, paddingHorizontal: 4 };
+};
+
+export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({ onBack, onNext }) => {
+    const { gameState, playerNames, setPlayerName, savedGroups, saveCurrentGroup, loadGroup, updateGroup, deleteGroup } =
+        useGame();
     const { numberOfPlayers } = gameState.config;
+    const { width, height } = useWindowDimensions();
+    const [showGroups, setShowGroups] = useState(false);
+    const [focused, setFocused] = useState<number | null>(null);
+    const inputs = useRef<(TextInput | null)[]>([]);
 
     useAndroidBack(onBack);
-
-    const fadeAnim = useRef(new Animated.Value(0)).current;
-    const headerAnim = useRef(new Animated.Value(-15)).current;
-    const inputRefs = useRef<(TextInput | null)[]>([]);
-
-    useEffect(() => {
-        Animated.parallel([
-            Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }),
-            Animated.spring(headerAnim, { toValue: 0, friction: 8, tension: 50, useNativeDriver: true }),
-        ]).start();
-    }, []);
-
-    const handleNameChange = (index: number, name: string) => {
-        setPlayerName(index, name);
-    };
-
-    const focusNextInput = (currentIndex: number) => {
-        if (currentIndex < numberOfPlayers - 1) {
-            inputRefs.current[currentIndex + 1]?.focus();
-        }
-    };
 
     // Un nombre vacio se juega como "Jugador N", asi que solo bloquean los
     // repetidos: con dos iguales no se sabe a quien se esta votando.
     const finalNames = Array.from({ length: numberOfPlayers }, (_, i) =>
         (playerNames[i]?.trim() || defaultPlayerName(i)).toLowerCase()
     );
-    const isRepeated = (index: number) => finalNames.indexOf(finalNames[index]) !== finalNames.lastIndexOf(finalNames[index]);
+    const isRepeated = (index: number) =>
+        finalNames.indexOf(finalNames[index]) !== finalNames.lastIndexOf(finalNames[index]);
     const hasRepeated = new Set(finalNames).size !== finalNames.length;
 
+    const columns = Math.max(2, Math.floor((width - PADDING * 2 + GAP) / (190 + GAP)));
+    const cardWidth = Math.floor((width - PADDING * 2 - GAP * (columns - 1)) / columns);
+    const roomy = numberOfPlayers <= 4 && height >= 740;
+    const cardHeight = roomy ? Math.min(246, (height - 350) / 2) : 164;
+    const maskSize = roomy ? 86 : 62;
+
     return (
-        <View style={styles.container}>
-            <LinearGradient
-                colors={gradients.appBackground}
-                style={StyleSheet.absoluteFillObject}
-            />
-
-            <KeyboardAvoidingView
-                style={styles.keyboardView}
-                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            >
-                {/* Header */}
-                <Animated.View
-                    style={[
-                        styles.header,
-                        { opacity: fadeAnim, transform: [{ translateY: headerAnim }] },
-                    ]}
-                >
-                    <View style={styles.topNavRow}>
-                        <TouchableOpacity accessibilityRole="button" style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
-                            <Ionicons name="arrow-back" size={20} color={colors.textSecondary} />
-                            <Text style={styles.backButtonText}>Atrás</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            accessibilityRole="button"
-                            style={styles.groupsTriggerBtn}
+        <Screen>
+            <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+                <View style={styles.header}>
+                    <TopBar label="Atrás" onPress={onBack}>
+                        <Button
+                            small
+                            label={savedGroups.length > 0 ? `Grupos guardados (${savedGroups.length})` : 'Grupos guardados'}
                             onPress={() => {
                                 Vibration.vibrate(15);
-                                setShowGroupsModal(true);
+                                setShowGroups(true);
                             }}
-                            activeOpacity={0.75}
-                        >
-                            <Ionicons name="people-outline" size={16} color={colors.primaryLight} style={{ marginRight: 4 }} />
-                            <Text style={styles.groupsTriggerText}>Plantillas ({savedGroups.length})</Text>
-                        </TouchableOpacity>
-                    </View>
+                        />
+                    </TopBar>
+                    <T kind="display" size={34} color={palette.paper} accessibilityRole="header">La mesa</T>
+                    <T kind="medium" color={palette.paper}>Toca una carta para cambiar el nombre</T>
+                </View>
 
-                    <View style={styles.titleSection}>
-                        <Text style={styles.title}>Nombres de Jugadores</Text>
-                        <Text style={styles.subtitle}>
-                            En este orden se pasarán el teléfono
-                        </Text>
-                    </View>
-                </Animated.View>
-
-                {/* Inputs List */}
                 <ScrollView
-                    style={styles.scrollView}
-                    contentContainerStyle={styles.scrollContent}
+                    style={styles.flex}
+                    contentContainerStyle={styles.grid}
                     showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
                 >
-                    {Array.from({ length: numberOfPlayers }, (_, index) => {
+                    {finalNames.map((_, index) => {
                         const name = playerNames[index] ?? '';
                         const repeated = isRepeated(index);
-
+                        // La carta se endereza mientras se escribe en ella
+                        const tilt = focused === index ? '0deg' : TILT[index % TILT.length];
                         return (
-                            <View key={index} style={[styles.inputCard, repeated && styles.inputCardError]}>
-                                <PlayerAvatar name={name} index={index} />
-
-                                <View style={styles.inputWrapper}>
+                            <Pressable
+                                key={index}
+                                onPress={() => inputs.current[index]?.focus()}
+                                accessible={false}
+                                style={{ width: cardWidth, transform: [{ rotate: tilt }] }}
+                            >
+                                <Card
+                                    corner={cornerFor(name, index)}
+                                    cornerSize={roomy ? 26 : 20}
+                                    style={[
+                                        { height: cardHeight },
+                                        (repeated || focused === index) && styles.cardMarked,
+                                    ]}
+                                >
+                                    <Mask index={index} size={maskSize} />
                                     <TextInput
-                                        ref={ref => { inputRefs.current[index] = ref; }}
-                                        style={styles.textInput}
+                                        ref={ref => { inputs.current[index] = ref; }}
+                                        style={[
+                                            styles.input,
+                                            nameStyle(name || defaultPlayerName(index), cardWidth - 28),
+                                        ]}
                                         value={name}
+                                        onChangeText={text => setPlayerName(index, text)}
+                                        onFocus={() => setFocused(index)}
+                                        onBlur={() => setFocused(current => (current === index ? null : current))}
                                         selectTextOnFocus={isDefaultPlayerName(name)}
-                                        accessibilityLabel={`Nombre del jugador ${index + 1}`}
-                                        onChangeText={(text) => handleNameChange(index, text)}
                                         placeholder={defaultPlayerName(index)}
-                                        placeholderTextColor={colors.textMuted}
+                                        placeholderTextColor={palette.muted}
+                                        selectionColor={palette.red}
                                         returnKeyType={index < numberOfPlayers - 1 ? 'next' : 'done'}
-                                        onSubmitEditing={() => focusNextInput(index)}
+                                        onSubmitEditing={() => inputs.current[index + 1]?.focus()}
                                         maxLength={20}
                                         autoCapitalize="words"
+                                        maxFontSizeMultiplier={1.1}
+                                        accessibilityLabel={`Nombre del jugador ${index + 1}`}
                                     />
-                                </View>
-
-                                {repeated ? <Text style={styles.repeatedText}>Repetido</Text> : null}
-                            </View>
+                                    {repeated ? (
+                                        <T size={14} color={palette.red} style={styles.repeated}>Repetido</T>
+                                    ) : null}
+                                </Card>
+                            </Pressable>
                         );
                     })}
                 </ScrollView>
 
-                {/* Fixed Bottom CTA Bar */}
-                <View style={styles.bottomBar}>
-                    <TouchableOpacity
-                        accessibilityRole="button"
-                        style={[
-                            styles.continueButton,
-                            hasRepeated && styles.continueButtonDisabled,
-                        ]}
-                        onPress={onNext}
+                <View style={styles.footer}>
+                    <Button
+                        label={hasRepeated ? 'Hay nombres repetidos' : 'Elegir baraja'}
                         disabled={hasRepeated}
-                        activeOpacity={0.85}
-                    >
-                        <LinearGradient
-                            colors={
-                                hasRepeated
-                                    ? ['#232635', '#1B1E2B']
-                                    : ['#7952FF', '#9D7DFF']
-                            }
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.continueGradient}
-                        >
-                            <Text
-                                style={[
-                                    styles.continueText,
-                                    hasRepeated && styles.continueTextDisabled,
-                                ]}
-                            >
-                                {hasRepeated ? 'Cambia los nombres repetidos' : 'Elegir Temática'}
-                            </Text>
-                            {hasRepeated ? null : (
-                                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 8 }} />
-                            )}
-                        </LinearGradient>
-                    </TouchableOpacity>
+                        onPress={onNext}
+                    />
                 </View>
             </KeyboardAvoidingView>
 
-            {/* Saved Groups Modal */}
             <SavedGroupsModal
-                visible={showGroupsModal}
+                visible={showGroups}
                 savedGroups={savedGroups}
                 currentNames={playerNames.slice(0, numberOfPlayers)}
-                onClose={() => setShowGroupsModal(false)}
-                onSelectGroup={(g: PlayerGroup) => loadGroup(g)}
-                onSaveGroup={(name: string) => saveCurrentGroup(name)}
-                onUpdateGroup={(g: PlayerGroup) => updateGroup(g)}
-                onDeleteGroup={(id: string) => deleteGroup(id)}
+                onClose={() => setShowGroups(false)}
+                onSelectGroup={loadGroup}
+                onSaveGroup={saveCurrentGroup}
+                onUpdateGroup={updateGroup}
+                onDeleteGroup={deleteGroup}
             />
-        </View>
+        </Screen>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.bgDeep,
-    },
-    keyboardView: {
-        flex: 1,
-    },
-    header: {
-        paddingTop: 12,
-        paddingHorizontal: 20,
-        paddingBottom: 12,
-    },
-    topNavRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 14,
-    },
-    backButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
+    flex: { flex: 1 },
+    header: { paddingHorizontal: PADDING, paddingTop: 12, paddingBottom: 10, gap: 4 },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP, paddingHorizontal: PADDING, paddingVertical: 8 },
+    cardMarked: { borderWidth: 4, borderColor: palette.navy },
+    input: {
+        width: '100%',
+        minHeight: 48,
+        paddingHorizontal: 10,
         paddingVertical: 4,
+        textAlign: 'center',
+        fontFamily: fonts.display,
+        color: palette.navy,
     },
-    backButtonText: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: colors.textSecondary,
-    },
-    groupsTriggerBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgElevated,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    groupsTriggerText: {
-        color: colors.primaryLight,
-        fontSize: 12,
-        fontWeight: '800',
-    },
-    titleSection: {
-        gap: 2,
-    },
-    title: {
-        fontSize: 24,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        letterSpacing: 0.3,
-    },
-    subtitle: {
-        fontSize: 12,
-        color: colors.textMuted,
-    },
-    scrollView: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingBottom: 24,
-        gap: 8,
-    },
-    inputCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgCard,
-        borderRadius: 16,
-        padding: 6,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-        gap: 10,
-    },
-    inputCardError: {
-        borderColor: colors.warning,
-    },
-    repeatedText: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: colors.warning,
-        marginRight: 10,
-    },
-    inputWrapper: {
-        flex: 1,
-    },
-    textInput: {
-        height: 46,
-        color: colors.textPrimary,
-        fontSize: 15,
-        fontWeight: '700',
-    },
-    bottomBar: {
-        paddingHorizontal: 20,
-        paddingTop: 14,
-        paddingBottom: 16,
-        backgroundColor: 'rgba(7, 8, 12, 0.95)',
-        borderTopWidth: 1,
-        borderTopColor: colors.borderSubtle,
-    },
-    continueButton: {
-        borderRadius: 16,
-        overflow: 'hidden',
-        shadowColor: colors.primary,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.4,
-        shadowRadius: 10,
-        elevation: 6,
-    },
-    continueButtonDisabled: {
-        shadowOpacity: 0,
-        elevation: 0,
-    },
-    continueGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 16,
-    },
-    continueText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-        letterSpacing: 0.5,
-    },
-    continueTextDisabled: {
-        color: colors.textMuted,
-    },
+    repeated: { position: 'absolute', bottom: 12 },
+    footer: { paddingHorizontal: PADDING, paddingTop: 10, paddingBottom: 16 },
 });

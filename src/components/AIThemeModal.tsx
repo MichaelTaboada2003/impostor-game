@@ -1,26 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    Modal,
-    TextInput,
-    TouchableOpacity,
-    ScrollView,
-    Animated,
-    ActivityIndicator,
-    KeyboardAvoidingView,
-    Platform,
-    Alert,
-    Vibration,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from './icons';
+import { Alert, Animated, ScrollView, StyleSheet, TextInput, TouchableOpacity, Vibration, View } from 'react-native';
+import { Sheet } from './Sheet';
+import { Button, Card, CardBack, T } from './ui';
+import { useReducedMotion } from '../hooks/device';
 import { aiThemeService } from '../services/aiThemeService';
+import { fitSize, fonts, palette } from '../styles/theme';
 import { Theme } from '../types/game';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, gradients } from '../styles/colors';
-
 
 interface AIThemeModalProps {
     visible: boolean;
@@ -31,12 +16,20 @@ interface AIThemeModalProps {
 }
 
 const LOADING_MESSAGES = [
-    'Pensando en tu tema...',
-    'Generando conceptos y palabras en secreto...',
-    'Diseñando pistas sutiles de infiltración...',
-    'Calibrando parejas para modo Undercover...',
-    '¡Finalizando temática secreta!',
+    'Pensando en tu tema',
+    'Eligiendo las palabras',
+    'Escribiendo las pistas',
+    'Barajando las cartas',
 ];
+
+const VIBES = [
+    { key: 'casual', label: 'Casual' },
+    { key: 'experto', label: 'Experto' },
+    { key: 'picante', label: 'Fiesta' },
+    { key: 'familiar', label: 'Familiar' },
+] as const;
+
+const WORD_COUNTS = [12, 18, 24];
 
 export const AIThemeModal: React.FC<AIThemeModalProps> = ({
     visible,
@@ -44,16 +37,15 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
     onThemeCreatedAndSelect,
     onThemeSaved,
 }) => {
-    const insets = useSafeAreaInsets();
     const [topic, setTopic] = useState('');
-    const [vibe, setVibe] = useState<'casual' | 'experto' | 'picante' | 'familiar'>('casual');
+    const [vibe, setVibe] = useState<(typeof VIBES)[number]['key']>('casual');
     const [wordCount, setWordCount] = useState(18);
     const [isLoading, setIsLoading] = useState(false);
     const [loadingMsgIndex, setLoadingMsgIndex] = useState(0);
     const [generatedTheme, setGeneratedTheme] = useState<Theme | null>(null);
 
-    const pulseAnim = useRef(new Animated.Value(1)).current;
-    const rotateAnim = useRef(new Animated.Value(0)).current;
+    const shuffleAnim = useRef(new Animated.Value(0)).current;
+    const reducedMotion = useReducedMotion();
     const request = useRef<AbortController | null>(null);
 
     useEffect(() => () => request.current?.abort(), []);
@@ -65,29 +57,22 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
             setLoadingMsgIndex(prev => (prev + 1) % LOADING_MESSAGES.length);
         }, 1800);
 
-        // Los dos bucles se guardan para poder pararlos. Sin esto seguian
-        // corriendo despues de terminar la generacion y sobrescribian el reset
-        // de sus valores, asi que el indicador nunca se detenia de verdad.
-        const pulse = Animated.loop(
+        // El bucle se guarda para pararlo: si no, seguia corriendo al terminar.
+        const shuffle = Animated.loop(
             Animated.sequence([
-                Animated.timing(pulseAnim, { toValue: 1.08, duration: 700, useNativeDriver: true }),
-                Animated.timing(pulseAnim, { toValue: 0.95, duration: 700, useNativeDriver: true }),
+                Animated.timing(shuffleAnim, { toValue: 1, duration: 420, useNativeDriver: true }),
+                Animated.timing(shuffleAnim, { toValue: -1, duration: 840, useNativeDriver: true }),
+                Animated.timing(shuffleAnim, { toValue: 0, duration: 420, useNativeDriver: true }),
             ])
         );
-        const spin = Animated.loop(
-            Animated.timing(rotateAnim, { toValue: 1, duration: 3000, useNativeDriver: true })
-        );
-        pulse.start();
-        spin.start();
+        if (!reducedMotion) shuffle.start();
 
         return () => {
             clearInterval(interval);
-            pulse.stop();
-            spin.stop();
-            pulseAnim.setValue(1);
-            rotateAnim.setValue(0);
+            shuffle.stop();
+            shuffleAnim.setValue(0);
         };
-    }, [isLoading]);
+    }, [isLoading, reducedMotion]);
 
     const handleGenerate = async () => {
         const query = topic.trim();
@@ -144,678 +129,144 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
         resetAndClose();
     };
 
-    const spinInterpolate = rotateAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '360deg'],
+    const shuffled = (direction: 1 | -1) => ({
+        transform: [
+            { translateX: shuffleAnim.interpolate({ inputRange: [-1, 1], outputRange: [-46 * direction, 46 * direction] }) },
+            { rotate: shuffleAnim.interpolate({ inputRange: [-1, 1], outputRange: [`${-9 * direction}deg`, `${9 * direction}deg`] }) },
+        ],
     });
 
     return (
-        <Modal
-            visible={visible}
-            transparent
-            animationType="slide"
-            onRequestClose={handleClose}
-        >
-            <KeyboardAvoidingView
-                style={styles.modalOverlay}
-                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            >
-                <View style={styles.sheetContainer}>
-                    <LinearGradient
-                        colors={gradients.sheetGlass}
-                        style={styles.sheetGradient}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 0, y: 1 }}
-                    >
-                        {/* Drag Handle Indicator */}
-                        <View style={styles.handleContainer}>
-                            <View style={styles.handle} />
-                        </View>
-
-                        {/* Sheet Header */}
-                        <View style={styles.modalHeader}>
-                            <View style={styles.headerTitleRow}>
-                                <LinearGradient
-                                    colors={['#7952FF', '#FF4D94']}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                    style={styles.aiBadgeIcon}
-                                >
-                                    <MaterialCommunityIcons name="robot-outline" size={22} color="#FFFFFF" />
-                                </LinearGradient>
-                                <View style={{ flex: 1 }}>
-                                    <View style={styles.aiTitleBadgeRow}>
-                                        <Text style={styles.modalTitle}>Generador IA</Text>
-                                    </View>
-                                    <Text style={styles.modalSubtitle}>
-                                        Crea palabras y pistas secretas sin revelar su contenido
-                                    </Text>
-                                </View>
-                            </View>
-
-                            <TouchableOpacity accessibilityRole="button" style={styles.closeBtn} onPress={handleClose} activeOpacity={0.7} hitSlop={8} accessibilityLabel="Cerrar">
-                                <Ionicons name="close" size={20} color={colors.textSecondary} />
-                            </TouchableOpacity>
-                        </View>
-
-                        {/* Content */}
-                        <ScrollView
-                            style={styles.modalBody}
-                            contentContainerStyle={styles.scrollContent}
-                            showsVerticalScrollIndicator={false}
-                            keyboardShouldPersistTaps="handled"
-                        >
-                            {!generatedTheme && !isLoading && (
-                                <>
-                                    {/* Input Section */}
-                                    <View style={styles.inputSection}>
-                                        <Text style={styles.inputLabel}>¿Qué temática deseas crear?</Text>
-                                        <View style={styles.inputWrapper}>
-                                            <Ionicons name="sparkles-outline" size={18} color={colors.primaryLight} style={{ marginRight: 10 }} />
-                                            <TextInput
-                                                style={styles.textInput}
-                                                placeholder="Ej. Reggaeton 2000s, Marvel, Cocina..."
-                                                placeholderTextColor={colors.textMuted}
-                                                value={topic}
-                                                onChangeText={setTopic}
-                                                maxLength={60}
-                                                returnKeyType="done"
-                                                onSubmitEditing={() => handleGenerate()}
-                                            />
-                                            {topic.length > 0 && (
-                                                <TouchableOpacity accessibilityRole="button" onPress={() => setTopic('')} hitSlop={12} accessibilityLabel="Borrar tema" style={styles.clearInputBtn}>
-                                                    <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-                                                </TouchableOpacity>
-                                            )}
-                                        </View>
-                                    </View>
-
-                                    {/* Vibe / Tone Selector */}
-                                    <View style={styles.vibeSection}>
-                                        <Text style={styles.sectionMiniLabel}>Tono de Partida</Text>
-
-                                        <View style={styles.vibeRow}>
-                                            {[
-                                                { key: 'casual', label: 'Casual', icon: 'happy-outline' },
-                                                { key: 'experto', label: 'Experto', icon: 'school-outline' },
-                                                { key: 'picante', label: 'Fiesta', icon: 'flame-outline' },
-                                                { key: 'familiar', label: 'Familiar', icon: 'people-outline' },
-                                            ].map(item => {
-                                                const isActive = vibe === item.key;
-                                                return (
-                                                    <TouchableOpacity
-                                                        accessibilityRole="button"
-                                                        key={item.key}
-                                                        style={[
-                                                            styles.vibePill,
-                                                            isActive && styles.vibePillActive,
-                                                        ]}
-                                                        onPress={() => setVibe(item.key as any)} accessibilityState={{ selected: isActive }}
-                                                        activeOpacity={0.75}
-                                                    >
-                                                        <Ionicons
-                                                            name={item.icon as any}
-                                                            size={16}
-                                                            color={isActive ? '#FFFFFF' : colors.textMuted}
-                                                            style={{ marginBottom: 4 }}
-                                                        />
-                                                        <Text
-                                                            style={[
-                                                                styles.vibePillText,
-                                                                isActive && styles.vibePillTextActive,
-                                                            ]}
-                                                        >
-                                                            {item.label}
-                                                        </Text>
-                                                    </TouchableOpacity>
-                                                );
-                                            })}
-                                        </View>
-                                    </View>
-
-                                    {/* Word Count */}
-                                    <View style={styles.countSection}>
-                                        <Text style={styles.sectionMiniLabel}>Número de Palabras</Text>
-                                        <View style={styles.countRow}>
-                                            {[12, 18, 24].map(cnt => {
-                                                const isActive = wordCount === cnt;
-                                                return (
-                                                    <TouchableOpacity
-                                                        accessibilityRole="button"
-                                                        key={cnt}
-                                                        style={[
-                                                            styles.countPill,
-                                                            isActive && styles.countPillActive,
-                                                        ]}
-                                                        onPress={() => setWordCount(cnt)} accessibilityState={{ selected: isActive }}
-                                                        activeOpacity={0.75}
-                                                    >
-                                                        <Text
-                                                            style={[
-                                                                styles.countPillText,
-                                                                isActive && styles.countPillTextActive,
-                                                            ]}
-                                                        >
-                                                            {cnt} palabras
-                                                        </Text>
-                                                    </TouchableOpacity>
-                                                );
-                                            })}
-                                        </View>
-                                    </View>
-                                </>
-                            )}
-
-                            {/* Loading State */}
-                            {isLoading && (
-                                <View style={styles.loadingContainer}>
-                                    <Animated.View
-                                        style={[
-                                            styles.loadingOrb,
-                                            {
-                                                transform: [
-                                                    { scale: pulseAnim },
-                                                    { rotate: spinInterpolate },
-                                                ],
-                                            },
-                                        ]}
-                                    >
-                                        <LinearGradient
-                                            colors={['#7952FF', '#FF4D94', '#00F0FF']}
-                                            style={styles.orbGradient}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 1 }}
-                                        >
-                                            <View style={styles.orbInner}>
-                                                <MaterialCommunityIcons name="creation" size={32} color="#FFFFFF" />
-                                            </View>
-                                        </LinearGradient>
-                                    </Animated.View>
-
-                                    <ActivityIndicator size="small" color={colors.cyan} style={{ marginTop: 24 }} />
-                                    <Text style={styles.loadingStatusText}>
-                                        {LOADING_MESSAGES[loadingMsgIndex]}
-                                    </Text>
-                                    <Text style={styles.loadingSubtext}>
-                                        Suele tardar unos segundos
-                                    </Text>
-                                </View>
-                            )}
-
-                            {/* READY STATE (Strictly Hidden to prevent spoiler / advantage) */}
-                            {generatedTheme && !isLoading && (
-                                <View style={styles.readyContainer}>
-                                    {/* Theme Title Card */}
-                                    <View style={styles.previewCardHeader}>
-                                        <LinearGradient
-                                            colors={[`${generatedTheme.color}40`, 'rgba(255, 255, 255, 0.03)']}
-                                            style={styles.previewHeaderGradient}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 1 }}
-                                        >
-                                            <View style={[styles.previewIconBox, { backgroundColor: `${generatedTheme.color}35` }]}>
-                                                <Text style={styles.previewIcon}>{generatedTheme.icon}</Text>
-                                            </View>
-                                            <View style={{ flex: 1 }}>
-                                                <Text style={styles.previewThemeName}>{generatedTheme.name}</Text>
-                                                <View style={styles.previewMetaRow}>
-                                                    <View style={styles.wordsCountTag}>
-                                                        <Text style={styles.wordsCountTagText}>
-                                                            {generatedTheme.words.length} palabras
-                                                        </Text>
-                                                    </View>
-                                                    <Text style={styles.readyBadge}>Lista para jugar</Text>
-                                                </View>
-                                            </View>
-                                        </LinearGradient>
-                                    </View>
-
-                                    {/* Secret Protection Notice Box */}
-                                    <View style={styles.secretShieldCard}>
-                                        <LinearGradient
-                                            colors={['rgba(0, 240, 255, 0.12)', 'rgba(121, 82, 255, 0.04)']}
-                                            style={styles.secretShieldGradient}
-                                        >
-                                            <View style={styles.secretShieldIconCircle}>
-                                                <MaterialCommunityIcons name="incognito" size={32} color={colors.cyan} />
-                                            </View>
-                                            <Text style={styles.secretShieldTitle}>CONTENIDO OCULTO</Text>
-                                            <Text style={styles.secretShieldDescription}>
-                                                Nadie ve las palabras antes de jugar, así todos empiezan igual. Si cierras, la temática queda guardada en Mis Temas IA.
-                                            </Text>
-                                        </LinearGradient>
-                                    </View>
-                                </View>
-                            )}
-                        </ScrollView>
-
-                        {/* Footer Action Button */}
-                        <View style={[styles.modalFooter, { paddingBottom: 16 + insets.bottom }]}>
-                            {!generatedTheme ? (
-                                <TouchableOpacity
-                                    accessibilityRole="button"
-                                    style={[
-                                        styles.generateButton,
-                                        (!topic.trim() && !isLoading) && styles.generateButtonDisabled,
-                                    ]}
-                                    onPress={() => handleGenerate()}
-                                    disabled={isLoading || !topic.trim()}
-                                    activeOpacity={0.85}
-                                >
-                                    <LinearGradient
-                                        colors={
-                                            topic.trim()
-                                                ? ['#7952FF', '#FF4D94', '#00F0FF']
-                                                : ['#2A2D3D', '#1B1E2B']
-                                        }
-                                        start={{ x: 0, y: 0 }}
-                                        end={{ x: 1, y: 0 }}
-                                        style={styles.generateButtonGradient}
-                                    >
-                                        <MaterialCommunityIcons name="lightning-bolt" size={20} color="#FFFFFF" style={{ marginRight: 6 }} />
-                                        <Text style={styles.generateButtonText}>
-                                            Generar con IA
-                                        </Text>
-                                    </LinearGradient>
-                                </TouchableOpacity>
-                            ) : (
-                                <View style={styles.actionButtonsRow}>
-                                    <TouchableOpacity
-                                        accessibilityRole="button"
-                                        style={styles.secondaryRegenBtn}
-                                    disabled={isLoading}
-                                        onPress={() => handleGenerate()}
-                                        activeOpacity={0.8}
-                                    >
-                                        <Ionicons name="refresh" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />
-                                        <Text style={styles.secondaryRegenText}>Regenerar</Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        accessibilityRole="button"
-                                        style={styles.primaryPlayBtn}
-                                    disabled={isLoading}
-                                        onPress={handleUseTheme}
-                                        activeOpacity={0.85}
-                                    >
-                                        <LinearGradient
-                                            colors={['#00B894', '#00F59B']}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 0 }}
-                                            style={styles.primaryPlayGradient}
-                                        >
-                                            <Ionicons name="play" size={18} color="#07080C" style={{ marginRight: 6 }} />
-                                            <Text style={styles.primaryPlayText}>Jugar ahora</Text>
-                                        </LinearGradient>
-                                    </TouchableOpacity>
-                                </View>
-                            )}
-                        </View>
-                    </LinearGradient>
+        <Sheet visible={visible} title="Comodín" subtitle="Escribe un tema y la IA crea la baraja" onClose={handleClose}>
+            {isLoading ? (
+                <View style={styles.center}>
+                    <View style={styles.shuffle}>
+                        <Animated.View style={[styles.shuffleCard, shuffled(1)]}><CardBack style={styles.back} /></Animated.View>
+                        <Animated.View style={[styles.shuffleCard, shuffled(-1)]}><CardBack style={styles.back} /></Animated.View>
+                    </View>
+                    <T kind="display" size={22} center accessibilityLiveRegion="polite">{LOADING_MESSAGES[loadingMsgIndex]}</T>
+                    <T kind="medium" color={palette.muted} center>Suele tardar unos segundos</T>
                 </View>
-            </KeyboardAvoidingView>
-        </Modal>
+            ) : generatedTheme ? (
+                <View style={styles.center}>
+                    <Card corner={String(generatedTheme.words.length)} style={styles.ready}>
+                        <T size={62} allowFontScaling={false}>{generatedTheme.icon}</T>
+                        <T kind="display" size={fitSize(generatedTheme.name, 184, 24, 14)} color={palette.paper} center numberOfLines={3}>
+                            {generatedTheme.name}
+                        </T>
+                    </Card>
+                    <T kind="medium" center style={styles.note}>
+                        {generatedTheme.words.length} palabras listas y ocultas, para que nadie juegue con ventaja. Si cierras, queda en Mis temas.
+                    </T>
+                </View>
+            ) : (
+                <ScrollView
+                    style={styles.flex}
+                    contentContainerStyle={styles.form}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                >
+                    <View style={styles.field}>
+                        <T size={17}>Tema</T>
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Ej. Reggaeton 2000s, Marvel"
+                            placeholderTextColor={palette.muted}
+                            selectionColor={palette.red}
+                            value={topic}
+                            onChangeText={setTopic}
+                            maxLength={60}
+                            returnKeyType="done"
+                            onSubmitEditing={handleGenerate}
+                            accessibilityLabel="Tema de la baraja"
+                        />
+                    </View>
+                    <View style={styles.field}>
+                        <T size={17}>Tono</T>
+                        <View style={styles.options}>
+                            {VIBES.map(item => (
+                                <Option key={item.key} label={item.label} wide selected={vibe === item.key} onPress={() => setVibe(item.key)} />
+                            ))}
+                        </View>
+                    </View>
+                    <View style={styles.field}>
+                        <T size={17}>Palabras</T>
+                        <View style={styles.options}>
+                            {WORD_COUNTS.map(count => (
+                                <Option key={count} label={String(count)} selected={wordCount === count} onPress={() => setWordCount(count)} />
+                            ))}
+                        </View>
+                    </View>
+                </ScrollView>
+            )}
+
+            {generatedTheme && !isLoading ? (
+                <View style={styles.actions}>
+                    <Button label="Otra versión" tone="soft" small style={styles.again} onPress={handleGenerate} />
+                    <Button label="Jugar ahora" tone="red" style={styles.play} onPress={handleUseTheme} />
+                </View>
+            ) : (
+                <Button
+                    label={isLoading ? 'Creando la baraja' : 'Crear baraja'}
+                    tone="red"
+                    onPaper
+                    disabled={isLoading || !topic.trim()}
+                    onPress={handleGenerate}
+                />
+            )}
+        </Sheet>
     );
 };
 
+const Option: React.FC<{ label: string; selected: boolean; wide?: boolean; onPress: () => void }> = ({
+    label,
+    selected,
+    wide,
+    onPress,
+}) => (
+    <TouchableOpacity
+        style={[styles.option, wide && styles.optionWide, selected && styles.optionSelected]}
+        onPress={onPress}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityState={{ selected }}
+    >
+        <T color={selected ? palette.paper : palette.navy}>{label}</T>
+    </TouchableOpacity>
+);
+
 const styles = StyleSheet.create({
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.85)',
-        justifyContent: 'flex-end',
-    },
-    sheetContainer: {
-        height: '88%',
-        borderTopLeftRadius: 28,
-        borderTopRightRadius: 28,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    sheetGradient: {
-        flex: 1,
-    },
-    handleContainer: {
-        alignItems: 'center',
-        paddingTop: 10,
-        paddingBottom: 6,
-    },
-    handle: {
-        width: 38,
-        height: 4,
-        borderRadius: 2,
-        backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    },
-    modalHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingTop: 10,
-        paddingBottom: 14,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.borderSubtle,
-    },
-    headerTitleRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        flex: 1,
-    },
-    aiBadgeIcon: {
-        width: 40,
-        height: 40,
-        borderRadius: 14,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    aiTitleBadgeRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-    },
-    modalTitle: {
-        fontSize: 18,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        letterSpacing: 0.3,
-    },
-    modalSubtitle: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 2,
-    },
-    closeBtn: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: colors.bgGlassHover,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginLeft: 8,
-    },
-    modalBody: {
-        flex: 1,
-    },
-    scrollContent: {
-        padding: 20,
-        paddingBottom: 30,
-    },
-    inputSection: {
-        marginBottom: 20,
-    },
-    inputLabel: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: colors.textPrimary,
-        marginBottom: 8,
-    },
-    inputWrapper: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgElevated,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        paddingHorizontal: 14,
-    },
-    textInput: {
-        flex: 1,
-        height: 50,
-        color: colors.textPrimary,
-        fontSize: 15,
-        fontWeight: '600',
-    },
-    clearInputBtn: {
-        padding: 4,
-    },
-    sectionMiniLabel: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: colors.textMuted,
-        marginBottom: 8,
-        textTransform: 'uppercase',
-        letterSpacing: 0.8,
-    },
-    vibeSection: {
-        marginBottom: 20,
-    },
-    vibeRow: {
-        flexDirection: 'row',
-        gap: 8,
-    },
-    vibePill: {
-        flex: 1,
-        backgroundColor: colors.bgGlass,
-        paddingVertical: 10,
-        borderRadius: 14,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    vibePillActive: {
-        backgroundColor: 'rgba(121, 82, 255, 0.25)',
-        borderColor: colors.primary,
-    },
-    vibePillText: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: colors.textMuted,
-    },
-    vibePillTextActive: {
-        color: colors.textPrimary,
-        fontWeight: '800',
-    },
-    countSection: {
-        marginBottom: 20,
-    },
-    countRow: {
-        flexDirection: 'row',
-        gap: 8,
-    },
-    countPill: {
-        flex: 1,
-        backgroundColor: colors.bgGlass,
-        paddingVertical: 10,
+    flex: { flex: 1 },
+    form: { gap: 24, paddingBottom: 20 },
+    field: { gap: 10 },
+    input: {
+        minHeight: 56,
         borderRadius: 12,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
+        backgroundColor: palette.soft,
+        paddingHorizontal: 16,
+        fontFamily: fonts.bold,
+        fontSize: 17,
+        color: palette.navy,
     },
-    countPillActive: {
-        backgroundColor: 'rgba(0, 240, 255, 0.15)',
-        borderColor: colors.cyan,
-    },
-    countPillText: {
-        fontSize: 12,
-        color: colors.textMuted,
-        fontWeight: '600',
-    },
-    countPillTextActive: {
-        color: colors.cyan,
-        fontWeight: '800',
-    },
-    loadingContainer: {
-        alignItems: 'center',
-        paddingVertical: 40,
-    },
-    loadingOrb: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
-        padding: 2,
-    },
-    orbGradient: {
-        flex: 1,
-        borderRadius: 38,
-        padding: 2,
-    },
-    orbInner: {
-        flex: 1,
-        backgroundColor: colors.bgDeep,
-        borderRadius: 36,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    loadingStatusText: {
-        color: colors.textPrimary,
-        fontSize: 16,
-        fontWeight: '800',
-        textAlign: 'center',
-        marginTop: 18,
-    },
-    loadingSubtext: {
-        color: colors.textMuted,
-        fontSize: 12,
-        marginTop: 4,
-        textAlign: 'center',
-    },
-    readyContainer: {
-        gap: 16,
-        paddingVertical: 10,
-    },
-    previewCardHeader: {
-        borderRadius: 18,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    previewHeaderGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        padding: 16,
-        gap: 12,
-    },
-    previewIconBox: {
-        width: 48,
-        height: 48,
-        borderRadius: 14,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    previewIcon: {
-        fontSize: 26,
-    },
-    previewThemeName: {
-        fontSize: 18,
-        fontWeight: '900',
-        color: colors.textPrimary,
-    },
-    previewMetaRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginTop: 4,
-    },
-    wordsCountTag: {
-        backgroundColor: 'rgba(0, 240, 255, 0.15)',
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: 6,
-    },
-    wordsCountTagText: {
-        fontSize: 12,
-        color: colors.cyan,
-        fontWeight: '700',
-    },
-    readyBadge: {
-        fontSize: 12,
-        color: colors.success,
-        fontWeight: '700',
-    },
-    secretShieldCard: {
-        borderRadius: 18,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: 'rgba(0, 240, 255, 0.25)',
-    },
-    secretShieldGradient: {
-        padding: 20,
-        alignItems: 'center',
-    },
-    secretShieldIconCircle: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: 'rgba(0, 240, 255, 0.15)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(0, 240, 255, 0.3)',
-    },
-    secretShieldTitle: {
-        fontSize: 13,
-        fontWeight: '900',
-        color: colors.cyan,
-        letterSpacing: 2,
-        marginBottom: 8,
-    },
-    secretShieldDescription: {
-        fontSize: 13,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        lineHeight: 18,
-    },
-    modalFooter: {
-        padding: 16,
-        borderTopWidth: 1,
-        borderTopColor: colors.borderSubtle,
-        backgroundColor: colors.bgDeep,
-    },
-    generateButton: {
-        borderRadius: 16,
-        overflow: 'hidden',
-    },
-    generateButtonDisabled: {
-        opacity: 0.5,
-    },
-    generateButtonGradient: {
-        flexDirection: 'row',
+    options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    option: {
+        flexGrow: 1,
+        flexBasis: '28%',
+        minHeight: 50,
+        borderRadius: 12,
+        backgroundColor: palette.soft,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 16,
     },
-    generateButtonText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-        letterSpacing: 0.5,
-    },
-    actionButtonsRow: {
-        flexDirection: 'row',
-        gap: 10,
-    },
-    secondaryRegenBtn: {
-        flex: 1,
-        flexDirection: 'row',
-        backgroundColor: colors.bgGlassHover,
-        paddingVertical: 15,
-        borderRadius: 16,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    secondaryRegenText: {
-        color: colors.textPrimary,
-        fontSize: 14,
-        fontWeight: '700',
-    },
-    primaryPlayBtn: {
-        flex: 1.6,
-        borderRadius: 16,
-        overflow: 'hidden',
-    },
-    primaryPlayGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 15,
-    },
-    primaryPlayText: {
-        color: '#07080C',
-        fontSize: 15,
-        fontWeight: '900',
-    },
+    optionWide: { flexBasis: '45%' },
+    optionSelected: { backgroundColor: palette.navy },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 14 },
+    shuffle: { width: 260, height: 220, alignItems: 'center', justifyContent: 'center' },
+    shuffleCard: { position: 'absolute' },
+    back: { width: 128, height: 184 },
+    ready: { width: 216, height: 300, backgroundColor: palette.navy, gap: 14, paddingHorizontal: 14 },
+    note: { lineHeight: 23, maxWidth: 300 },
+    actions: { flexDirection: 'row', gap: 10 },
+    again: { flex: 1, minHeight: 60, borderRadius: 14 },
+    play: { flex: 1.4 },
 });

@@ -1,23 +1,16 @@
 import React, { useEffect, useRef } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    Animated,
-    ScrollView,
-    Switch,
-    Vibration,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Animated, ScrollView, StyleSheet, TouchableOpacity, Vibration, View, useWindowDimensions } from 'react-native';
 import * as Updates from 'expo-updates';
-import { Ionicons, MaterialCommunityIcons } from '../components/icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MaterialCommunityIcons } from '../components/icons';
+import { Button, Card, IconButton, Mask, T } from '../components/ui';
 import { useGame, maxImpostorsFor, MIN_PLAYERS, MAX_PLAYERS } from '../context/GameContext';
-import { colors, gradients } from '../styles/colors';
+import { useReducedMotion } from '../hooks/device';
+import { palette } from '../styles/theme';
+import { GameMode } from '../types/game';
 import { APP_VERSION } from '../version';
 
-// Etiqueta de version del badge de cabecera. Muestra la version actual de la app (APP_VERSION)
-// y el identificador corto del bundle en ejecucion si existe.
+// Version de la app y, si existe, identificador corto del bundle en ejecucion.
 const BUILD_LABEL = (() => {
     try {
         if (__DEV__) return `v${APP_VERSION} · dev`;
@@ -28,79 +21,181 @@ const BUILD_LABEL = (() => {
     }
 })();
 
-interface CounterCardProps {
-    label: string;
-    icon: React.ReactNode;
-    value: number;
-    min: number;
-    max: number;
-    hint: string;
-    accent: string;
-    background: [string, string];
-    onChange: (value: number) => void;
-}
+const TIMER_OPTIONS = [
+    { label: 'Libre', seconds: 0, spoken: 'Sin límite' },
+    { label: '1', seconds: 60, spoken: '1 minuto' },
+    { label: '2', seconds: 120, spoken: '2 minutos' },
+    { label: '3', seconds: 180, spoken: '3 minutos' },
+    { label: '5', seconds: 300, spoken: '5 minutos' },
+];
 
-const CounterCard: React.FC<CounterCardProps> = ({
-    label,
-    icon,
-    value,
-    min,
-    max,
-    hint,
-    accent,
-    background,
-    onChange,
-}) => {
-    const renderStep = (step: 1 | -1) => {
-        const isDisabled = step === 1 ? value >= max : value <= min;
-        return (
-            <TouchableOpacity
-                style={[styles.touchBtn, isDisabled && styles.touchBtnDisabled]}
-                onPress={() => {
-                    Vibration.vibrate(25);
-                    onChange(value + step);
-                }}
-                disabled={isDisabled}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel={`${step === 1 ? 'Añadir' : 'Quitar'} ${label.toLowerCase()}`}
-                accessibilityState={{ disabled: isDisabled }}
-            >
-                <Ionicons name={step === 1 ? 'add' : 'remove'} size={22} color={colors.textPrimary} />
-            </TouchableOpacity>
-        );
-    };
+const MODES: { id: GameMode; label: string }[] = [
+    { id: 'classic', label: 'Clásico' },
+    { id: 'undercover', label: 'Undercover' },
+];
+
+// Abanico de tres cartas que se abre al entrar.
+const Fan: React.FC<{ scale: number }> = ({ scale }) => {
+    const reducedMotion = useReducedMotion();
+    const open = useRef(new Animated.Value(0)).current;
+
+    useEffect(() => {
+        if (reducedMotion) {
+            open.setValue(1);
+            return;
+        }
+        Animated.spring(open, { toValue: 1, friction: 6, tension: 45, delay: 120, useNativeDriver: true }).start();
+    }, [reducedMotion]);
+
+    const size = { width: 132 * scale, height: 186 * scale };
+    const side = (direction: 1 | -1, mask: number) => (
+        <Animated.View
+            style={[
+                styles.fanCard,
+                {
+                    transform: [
+                        { translateX: open.interpolate({ inputRange: [0, 1], outputRange: [0, direction * 112 * scale] }) },
+                        { translateY: open.interpolate({ inputRange: [0, 1], outputRange: [0, 34 * scale] }) },
+                        { rotate: open.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${direction * 22}deg`] }) },
+                    ],
+                },
+            ]}
+        >
+            <Card style={[size, styles.outlined]}>
+                <Mask index={mask} size={58 * scale} tint={palette.red} />
+            </Card>
+        </Animated.View>
+    );
 
     return (
-        <View style={styles.counterCard}>
-            <LinearGradient colors={background} style={styles.counterCardGradient}>
-                <View style={styles.counterCardHeader}>
-                    {icon}
-                    <Text style={styles.counterCardLabel}>{label}</Text>
-                </View>
-                <View style={styles.counterBody}>
-                    {renderStep(-1)}
-                    <Text
-                        style={[styles.counterValue, { color: accent }]}
-                        maxFontSizeMultiplier={1.2}
-                        accessibilityLabel={`${value} ${label.toLowerCase()}`}
-                        accessibilityLiveRegion="polite"
-                    >
-                        {value}
-                    </Text>
-                    {renderStep(1)}
-                </View>
-                <Text style={styles.counterHint}>{hint}</Text>
-            </LinearGradient>
+        <View
+            style={{ height: 262 * scale, alignItems: 'center', paddingTop: 20 * scale }}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+        >
+            {side(-1, 0)}
+            {side(1, 3)}
+            <Card corner="?" cornerSize={24 * scale} style={[size, styles.outlined]}>
+                <MaterialCommunityIcons name="incognito" size={82 * scale} color={palette.navy} />
+            </Card>
         </View>
     );
 };
 
-interface SetupScreenProps {
-    onNext: () => void;
+interface StepperProps {
+    label: string;
+    value: number;
+    min: number;
+    max: number;
+    onChange: (value: number) => void;
 }
 
-export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
+const Stepper: React.FC<StepperProps> = ({ label, value, min, max, onChange }) => {
+    const change = (next: number) => {
+        Vibration.vibrate(25);
+        onChange(next);
+    };
+    return (
+        <View style={styles.row}>
+            <T size={17} style={styles.rowLabel}>{label}</T>
+            <View style={styles.stepper}>
+                <IconButton
+                    icon="remove"
+                    label={`Quitar ${label.toLowerCase()}`}
+                    background={palette.soft}
+                    color={palette.navy}
+                    disabled={value <= min}
+                    onPress={() => change(value - 1)}
+                />
+                <T
+                    kind="display"
+                    size={29}
+                    center
+                    style={styles.stepperValue}
+                    allowFontScaling={false}
+                    accessibilityLabel={`${value} ${label.toLowerCase()}`}
+                    accessibilityLiveRegion="polite"
+                >
+                    {value}
+                </T>
+                <IconButton
+                    icon="add"
+                    label={`Añadir ${label.toLowerCase()}`}
+                    disabled={value >= max}
+                    onPress={() => change(value + 1)}
+                />
+            </View>
+        </View>
+    );
+};
+
+interface ChoiceProps {
+    label: string;
+    spoken?: string;
+    selected: boolean;
+    onPress: () => void;
+}
+
+const Choice: React.FC<ChoiceProps> = ({ label, spoken, selected, onPress }) => (
+    <TouchableOpacity
+        style={[styles.choice, selected && styles.choiceSelected]}
+        onPress={() => {
+            Vibration.vibrate(20);
+            onPress();
+        }}
+        activeOpacity={0.75}
+        accessibilityRole="button"
+        accessibilityLabel={spoken ?? label}
+        accessibilityState={{ selected }}
+    >
+        <T size={15} color={selected ? palette.paper : palette.navy} maxFontSizeMultiplier={1.1}>{label}</T>
+    </TouchableOpacity>
+);
+
+interface ToggleProps {
+    label: string;
+    value: boolean;
+    last?: boolean;
+    onChange: (value: boolean) => void;
+}
+
+// Interruptor propio: el del sistema pone su color (verde en Android y web) y
+// rompe las dos tintas. Toda la fila se puede tocar.
+const Toggle: React.FC<ToggleProps> = ({ label, value, last = false, onChange }) => {
+    const slide = useRef(new Animated.Value(value ? 1 : 0)).current;
+
+    useEffect(() => {
+        const move = Animated.timing(slide, { toValue: value ? 1 : 0, duration: 140, useNativeDriver: true });
+        move.start();
+        return () => move.stop();
+    }, [value]);
+
+    return (
+        <TouchableOpacity
+            style={[styles.row, last && styles.lastRow]}
+            onPress={() => {
+                Vibration.vibrate(20);
+                onChange(!value);
+            }}
+            activeOpacity={0.75}
+            accessibilityRole="switch"
+            accessibilityLabel={label}
+            accessibilityState={{ checked: value }}
+        >
+            <T size={17} style={styles.rowLabel}>{label}</T>
+            <View style={[styles.track, value && styles.trackOn]}>
+                <Animated.View
+                    style={[
+                        styles.thumb,
+                        { transform: [{ translateX: slide.interpolate({ inputRange: [0, 1], outputRange: [0, 26] }) }] },
+                    ]}
+                />
+            </View>
+        </TouchableOpacity>
+    );
+};
+
+export const SetupScreen: React.FC<{ onNext: () => void }> = ({ onNext }) => {
     const {
         gameState,
         setNumberOfPlayers,
@@ -109,580 +204,132 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
         setGameMode,
         setRoundTimerSeconds,
     } = useGame();
-
-    const fadeAnim = useRef(new Animated.Value(0)).current;
-    const scaleAnim = useRef(new Animated.Value(0.95)).current;
-    const titleAnim = useRef(new Animated.Value(-15)).current;
-
-    useEffect(() => {
-        Animated.parallel([
-            Animated.timing(fadeAnim, { toValue: 1, duration: 450, useNativeDriver: true }),
-            Animated.spring(scaleAnim, { toValue: 1, friction: 8, tension: 50, useNativeDriver: true }),
-            Animated.spring(titleAnim, { toValue: 0, friction: 8, tension: 50, useNativeDriver: true }),
-        ]).start();
-    }, []);
-
-    const {
-        numberOfPlayers,
-        numberOfImpostors,
-        allowHints,
-        gameMode = 'classic',
-        roundTimerSeconds = 120,
-    } = gameState.config;
-
-    const maxImpostors = maxImpostorsFor(numberOfPlayers);
-
-    const timerOptions = [
-        { label: 'Libre', seconds: 0 },
-        { label: '1 min', seconds: 60 },
-        { label: '2 min', seconds: 120 },
-        { label: '3 min', seconds: 180 },
-        { label: '5 min', seconds: 300 },
-    ];
-
-    const crewmatesCount = numberOfPlayers - numberOfImpostors;
+    const insets = useSafeAreaInsets();
+    const { height } = useWindowDimensions();
+    const { numberOfPlayers, numberOfImpostors, allowHints, gameMode, roundTimerSeconds } = gameState.config;
 
     return (
         <View style={styles.container}>
-            <LinearGradient
-                colors={gradients.appBackground}
-                style={StyleSheet.absoluteFillObject}
-            />
-
-            <LinearGradient
-                colors={['rgba(121, 82, 255, 0.28)', 'rgba(121, 82, 255, 0)']}
-                style={styles.topGlow}
-                pointerEvents="none"
-            />
-
-            {/* Header */}
-            <Animated.View
-                style={[
-                    styles.header,
-                    { opacity: fadeAnim, transform: [{ translateY: titleAnim }] },
-                ]}
-            >
-                <View style={styles.appBadgeRow}>
-                    <View style={styles.appIconPill}>
-                        <MaterialCommunityIcons name="incognito" size={20} color={colors.primaryLight} />
-                        <Text style={styles.appBadgeTitle}>IMPOSTOR GAME</Text>
-                    </View>
-                    <View style={styles.versionTag}>
-                        <Text style={styles.versionText}>{BUILD_LABEL}</Text>
-                    </View>
-                </View>
-                <Text style={styles.mainTitle}>Configura la Partida</Text>
-            </Animated.View>
-
-            <ScrollView
-                style={styles.scrollView}
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-            >
-                <Animated.View
-                    style={[
-                        styles.content,
-                        { opacity: fadeAnim, transform: [{ scale: scaleAnim }] },
-                    ]}
+            <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false} bounces={false}>
+                <Fan scale={height < 740 ? 0.66 : height < 880 ? 0.85 : 1} />
+                <T
+                    kind="display"
+                    size={height < 740 ? 38 : 48}
+                    color={palette.paper}
+                    center
+                    style={styles.title}
+                    accessibilityRole="header"
+                    maxFontSizeMultiplier={1.1}
                 >
-                    {/* Game Mode Segmented Switch */}
-                    <View style={styles.cardSection}>
-                        <View style={styles.sectionHeaderRow}>
-                            <Ionicons name="game-controller-outline" size={18} color={colors.primaryLight} />
-                            <Text style={styles.sectionTitle}>Modo de Juego</Text>
-                        </View>
+                    Impostor
+                </T>
 
-                        <View style={styles.modeSegmentContainer}>
-                            <TouchableOpacity
-                                accessibilityRole="button"
-                                style={[
-                                    styles.modeSegmentBtn,
-                                    gameMode === 'classic' && styles.modeSegmentBtnActive,
-                                ]}
-                                accessibilityState={{ selected: gameMode === 'classic' }}
-                                onPress={() => {
-                                    Vibration.vibrate(20);
-                                    setGameMode('classic');
-                                }}
-                                activeOpacity={0.8}
-                            >
-                                <Ionicons
-                                    name="eye-off-outline"
-                                    size={18}
-                                    color={gameMode === 'classic' ? '#FFFFFF' : colors.textMuted}
+                <View style={styles.sheet}>
+                    <Stepper
+                        label="Jugadores"
+                        value={numberOfPlayers}
+                        min={MIN_PLAYERS}
+                        max={MAX_PLAYERS}
+                        onChange={setNumberOfPlayers}
+                    />
+                    <Stepper
+                        label="Impostores"
+                        value={numberOfImpostors}
+                        min={1}
+                        max={maxImpostorsFor(numberOfPlayers)}
+                        onChange={setNumberOfImpostors}
+                    />
+                    <View style={styles.row}>
+                        <T size={17} style={styles.rowLabel}>Minutos</T>
+                        <View style={styles.choices}>
+                            {TIMER_OPTIONS.map(option => (
+                                <Choice
+                                    key={option.seconds}
+                                    label={option.label}
+                                    spoken={option.spoken}
+                                    selected={roundTimerSeconds === option.seconds}
+                                    onPress={() => setRoundTimerSeconds(option.seconds)}
                                 />
-                                <Text
-                                    style={[
-                                        styles.modeSegmentText,
-                                        gameMode === 'classic' && styles.modeSegmentTextActive,
-                                    ]}
-                                >
-                                    Clásico
-                                </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                accessibilityRole="button"
-                                style={[
-                                    styles.modeSegmentBtn,
-                                    gameMode === 'undercover' && styles.modeSegmentBtnActiveUndercover,
-                                ]}
-                                accessibilityState={{ selected: gameMode === 'undercover' }}
-                                onPress={() => {
-                                    Vibration.vibrate(20);
-                                    setGameMode('undercover');
-                                }}
-                                activeOpacity={0.8}
-                            >
-                                <MaterialCommunityIcons
-                                    name="shield-account-outline"
-                                    size={18}
-                                    color={gameMode === 'undercover' ? colors.aiPink : colors.textMuted}
-                                />
-                                <Text
-                                    style={[
-                                        styles.modeSegmentText,
-                                        gameMode === 'undercover' && styles.modeSegmentTextActiveUndercover,
-                                    ]}
-                                >
-                                    Undercover
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                        <Text style={styles.modeDescription}>
-                            {gameMode === 'classic'
-                                ? 'El impostor ve "???" y debe deducir la palabra escuchando a los demás.'
-                                : 'El infiltrado recibe una palabra muy parecida y cree que es tripulante.'}
-                        </Text>
-                    </View>
-
-                    {/* Dual Counter: Players & Impostors */}
-                    <View style={styles.counterRow}>
-                        <CounterCard
-                            label="Jugadores"
-                            icon={<Ionicons name="people" size={16} color={colors.cyan} />}
-                            value={numberOfPlayers}
-                            min={MIN_PLAYERS}
-                            max={MAX_PLAYERS}
-                            hint={`${MIN_PLAYERS} a ${MAX_PLAYERS} jugadores`}
-                            accent={colors.cyan}
-                            background={gradients.cardGlass}
-                            onChange={setNumberOfPlayers}
-                        />
-                        <CounterCard
-                            label="Impostores"
-                            icon={<MaterialCommunityIcons name="incognito" size={16} color={colors.impostor} />}
-                            value={numberOfImpostors}
-                            min={1}
-                            max={maxImpostors}
-                            hint={maxImpostors === 1 ? 'Máximo 1' : `1 a ${maxImpostors} impostores`}
-                            accent={colors.impostor}
-                            background={['rgba(255, 42, 85, 0.12)', 'rgba(255, 42, 85, 0.02)']}
-                            onChange={setNumberOfImpostors}
-                        />
-                    </View>
-
-                    {/* Balance Preview Badge */}
-                    <View style={styles.balancePill}>
-                        <View style={styles.balanceTeam}>
-                            <Ionicons name="shield-checkmark" size={14} color={colors.cyan} />
-                            <Text style={styles.balanceTeamText}>{crewmatesCount} Tripulantes</Text>
-                        </View>
-                        <Text style={styles.balanceVs}>VS</Text>
-                        <View style={styles.balanceTeam}>
-                            <MaterialCommunityIcons name="sword-cross" size={14} color={colors.impostor} />
-                            <Text style={[styles.balanceTeamText, { color: colors.impostor }]}>
-                                {numberOfImpostors} {numberOfImpostors === 1 ? 'Impostor' : 'Impostores'}
-                            </Text>
+                            ))}
                         </View>
                     </View>
-
-                    {/* Round Timer Card */}
-                    <View style={styles.cardSection}>
-                        <View style={styles.sectionHeaderRow}>
-                            <Ionicons name="timer-outline" size={18} color={colors.warning} />
-                            <Text style={styles.sectionTitle}>Tiempo de Debate</Text>
-                        </View>
-
-                        <View style={styles.timerPillsRow}>
-                            {timerOptions.map(opt => {
-                                const isActive = roundTimerSeconds === opt.seconds;
-                                return (
-                                    <TouchableOpacity
-                                        accessibilityRole="button"
-                                        key={opt.seconds}
-                                        style={[
-                                            styles.timerPill,
-                                            isActive && styles.timerPillActive,
-                                        ]}
-                                        accessibilityState={{ selected: isActive }}
-                                        onPress={() => {
-                                            Vibration.vibrate(15);
-                                            setRoundTimerSeconds(opt.seconds);
-                                        }}
-                                        activeOpacity={0.75}
-                                    >
-                                        <Text
-                                            style={[
-                                                styles.timerPillText,
-                                                isActive && styles.timerPillTextActive,
-                                            ]}
-                                        >
-                                            {opt.label}
-                                        </Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
-                        </View>
-                    </View>
-
-                    {/* Hints Toggle Card (Classic Mode Only) */}
-                    {gameMode === 'classic' && (
-                        <View style={styles.switchRowCard}>
-                            <View style={styles.switchInfo}>
-                                <View style={styles.switchTitleRow}>
-                                    <Ionicons name="bulb-outline" size={18} color={colors.warning} />
-                                    <Text style={styles.switchTitle}>Pistas para el Impostor</Text>
-                                </View>
-                                <Text style={styles.switchSubtitle}>
-                                    El impostor recibe una palabra relacionada para poder disimular
-                                </Text>
+                    <View style={[styles.row, styles.modeRow]}>
+                        <View style={styles.modeLine}>
+                            <T size={17} style={styles.rowLabel}>Modo</T>
+                            <View style={styles.choices}>
+                                {MODES.map(mode => (
+                                    <Choice
+                                        key={mode.id}
+                                        label={mode.label}
+                                        selected={gameMode === mode.id}
+                                        onPress={() => setGameMode(mode.id)}
+                                    />
+                                ))}
                             </View>
-                            <Switch
-                                value={allowHints}
-                                onValueChange={(val) => {
-                                    Vibration.vibrate(20);
-                                    setAllowHints(val);
-                                }}
-                                trackColor={{ false: 'rgba(255, 255, 255, 0.1)', true: colors.primary }}
-                                thumbColor={allowHints ? '#FFFFFF' : '#8E8E93'}
-                                accessibilityLabel="Pistas para el impostor"
-                            />
                         </View>
-                    )}
-                </Animated.View>
+                        <T kind="medium" size={15} color={palette.muted} style={styles.modeText}>
+                            {gameMode === 'classic'
+                                ? 'El impostor no ve la palabra y la deduce escuchando a los demás.'
+                                : 'El infiltrado recibe una palabra parecida y cree que es tripulante.'}
+                        </T>
+                    </View>
+                    {gameMode === 'classic' ? (
+                        <Toggle label="Pista al impostor" value={allowHints} onChange={setAllowHints} last />
+                    ) : null}
+                    <T kind="medium" size={13} color={palette.muted} center style={styles.version}>{BUILD_LABEL}</T>
+                </View>
             </ScrollView>
 
-            {/* Fixed Bottom CTA Bar */}
-            <View style={styles.bottomBar}>
-                <TouchableOpacity
-                    accessibilityRole="button"
-                    style={styles.continueButton}
-                    onPress={onNext}
-                    activeOpacity={0.85}
-                >
-                    <LinearGradient
-                        colors={['#7952FF', '#9D7DFF']}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={styles.continueGradient}
-                    >
-                        <Text style={styles.continueText}>Ingresar Nombres</Text>
-                        <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 8 }} />
-                    </LinearGradient>
-                </TouchableOpacity>
+            <View style={[styles.footer, { paddingBottom: 16 + insets.bottom }]}>
+                <Button label="Poner nombres" tone="red" onPress={onNext} />
             </View>
         </View>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.bgDeep,
-    },
-    topGlow: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        height: 220,
-    },
-    header: {
-        paddingTop: 12,
+    container: { flex: 1, backgroundColor: palette.red },
+    scroll: { flexGrow: 1 },
+    fanCard: { position: 'absolute', top: 20 },
+    outlined: { borderWidth: 3, borderColor: palette.red },
+    title: { marginBottom: 14 },
+    sheet: {
+        flexGrow: 1,
+        backgroundColor: palette.paper,
+        borderTopLeftRadius: 26,
+        borderTopRightRadius: 26,
         paddingHorizontal: 20,
-        paddingBottom: 14,
+        paddingTop: 10,
     },
-    appBadgeRow: {
+    row: {
+        minHeight: 60,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        marginBottom: 8,
-    },
-    appIconPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgGlassHover,
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 20,
-        gap: 6,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    appBadgeTitle: {
-        fontSize: 11,
-        fontWeight: '900',
-        color: colors.primaryLight,
-        letterSpacing: 1.2,
-    },
-    versionTag: {
-        backgroundColor: 'rgba(0, 240, 255, 0.15)',
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: 'rgba(0, 240, 255, 0.3)',
-    },
-    versionText: {
-        fontSize: 11,
-        fontWeight: '900',
-        color: colors.cyan,
-        letterSpacing: 0.5,
-    },
-    mainTitle: {
-        fontSize: 26,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        letterSpacing: 0.3,
-    },
-    scrollView: {
-        flex: 1,
-    },
-    scrollContent: {
-        paddingHorizontal: 20,
-        paddingBottom: 24,
-    },
-    content: {
-        gap: 14,
-    },
-    cardSection: {
-        backgroundColor: colors.bgCard,
-        borderRadius: 20,
-        padding: 16,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    sectionHeaderRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
         gap: 8,
-        marginBottom: 12,
+        borderBottomWidth: 2,
+        borderBottomColor: palette.line,
     },
-    sectionTitle: {
-        fontSize: 14,
-        fontWeight: '800',
-        color: colors.textPrimary,
-        letterSpacing: 0.3,
-    },
-    modeSegmentContainer: {
-        flexDirection: 'row',
-        backgroundColor: colors.bgElevated,
-        borderRadius: 14,
-        padding: 4,
-        gap: 6,
-    },
-    modeSegmentBtn: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 12,
-        borderRadius: 11,
-        gap: 6,
-    },
-    modeSegmentBtnActive: {
-        backgroundColor: colors.primary,
-    },
-    modeSegmentBtnActiveUndercover: {
-        backgroundColor: 'rgba(255, 77, 148, 0.25)',
-        borderWidth: 1,
-        borderColor: colors.aiPink,
-    },
-    modeSegmentText: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: colors.textMuted,
-    },
-    modeSegmentTextActive: {
-        color: '#FFFFFF',
-        fontWeight: '900',
-    },
-    modeSegmentTextActiveUndercover: {
-        color: colors.aiPink,
-        fontWeight: '900',
-    },
-    modeDescription: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 10,
-        lineHeight: 16,
-    },
-    counterRow: {
-        flexDirection: 'row',
-        gap: 12,
-    },
-    counterCard: {
-        flex: 1,
-        borderRadius: 20,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    counterCardGradient: {
-        paddingVertical: 14,
-        paddingHorizontal: 10,
-        alignItems: 'center',
-    },
-    counterCardHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        marginBottom: 10,
-    },
-    counterCardLabel: {
-        fontSize: 13,
-        fontWeight: '800',
-        color: colors.textSecondary,
-    },
-    counterBody: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        alignSelf: 'stretch',
-        marginBottom: 8,
-    },
-    touchBtn: {
-        width: 44,
-        height: 44,
-        borderRadius: 13,
-        backgroundColor: colors.bgGlassActive,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    touchBtnDisabled: {
-        opacity: 0.35,
-    },
-    counterValue: {
-        flex: 1,
-        fontSize: 30,
-        fontWeight: '900',
-        textAlign: 'center',
-        fontVariant: ['tabular-nums'],
-    },
-    counterHint: {
-        fontSize: 12,
-        color: colors.textMuted,
-        textAlign: 'center',
-    },
-    balancePill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.bgElevated,
-        paddingVertical: 10,
-        paddingHorizontal: 16,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-        gap: 12,
-    },
-    balanceTeam: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    balanceTeamText: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: colors.cyan,
-    },
-    balanceVs: {
-        fontSize: 12,
-        fontWeight: '900',
-        color: colors.textDisabled,
-    },
-    timerPillsRow: {
-        flexDirection: 'row',
-        gap: 6,
-    },
-    timerPill: {
-        flex: 1,
-        backgroundColor: colors.bgElevated,
-        minHeight: 44,
-        justifyContent: 'center',
+    lastRow: { borderBottomWidth: 0 },
+    track: { width: 58, height: 32, borderRadius: 10, padding: 4, backgroundColor: palette.off },
+    trackOn: { backgroundColor: palette.navy },
+    thumb: { width: 24, height: 24, borderRadius: 7, backgroundColor: palette.paper },
+    rowLabel: { flexShrink: 1 },
+    stepper: { flexDirection: 'row', alignItems: 'center' },
+    stepperValue: { width: 54 },
+    choices: { flexDirection: 'row', gap: 2 },
+    choice: {
+        minWidth: 44,
+        minHeight: 46,
+        paddingHorizontal: 11,
         borderRadius: 10,
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    timerPillActive: {
-        backgroundColor: 'rgba(255, 184, 0, 0.2)',
-        borderColor: colors.warning,
-    },
-    timerPillText: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: colors.textMuted,
-    },
-    timerPillTextActive: {
-        color: colors.warning,
-        fontWeight: '900',
-    },
-    switchRowCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgCard,
-        borderRadius: 18,
-        padding: 14,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-        gap: 12,
-    },
-    switchInfo: {
-        flex: 1,
-    },
-    switchTitleRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-    },
-    switchTitle: {
-        fontSize: 13,
-        fontWeight: '800',
-        color: colors.textPrimary,
-    },
-    switchSubtitle: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 2,
-    },
-    bottomBar: {
-        paddingHorizontal: 20,
-        paddingTop: 14,
-        paddingBottom: 16,
-        backgroundColor: 'rgba(7, 8, 12, 0.95)',
-        borderTopWidth: 1,
-        borderTopColor: colors.borderSubtle,
-    },
-    continueButton: {
-        borderRadius: 16,
-        overflow: 'hidden',
-        shadowColor: colors.primary,
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.4,
-        shadowRadius: 10,
-        elevation: 6,
-    },
-    continueGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 16,
     },
-    continueText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-        letterSpacing: 0.5,
-    },
+    choiceSelected: { backgroundColor: palette.navy },
+    modeRow: { flexDirection: 'column', alignItems: 'stretch', paddingTop: 10, paddingBottom: 12, gap: 4 },
+    modeLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    modeText: { lineHeight: 21 },
+    version: { marginTop: 'auto', paddingVertical: 8 },
+    footer: { backgroundColor: palette.paper, paddingHorizontal: 20, paddingTop: 8 },
 });

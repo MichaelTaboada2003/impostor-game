@@ -1,21 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    ScrollView,
-    Animated,
-    Vibration,
-    Modal,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useRef, useState } from 'react';
+import { Animated, Modal, ScrollView, StyleSheet, TouchableOpacity, Vibration, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '../components/icons';
+import { Button, Card, LinkButton, Mask, Screen, T, TopBar, cornerFor } from '../components/ui';
 import { useGame } from '../context/GameContext';
-import { Player } from '../types/game';
-import { colors, gradients } from '../styles/colors';
 import { useAndroidBack, useReducedMotion } from '../hooks/device';
-import { PlayerAvatar } from '../components/PlayerAvatar';
+import { fitLine, palette } from '../styles/theme';
+import { Player } from '../types/game';
 
 interface VotingScreenProps {
     onVotedComplete: () => void;
@@ -41,14 +32,10 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     const [votingOutcome, setVotingOutcome] = useState<VotingOutcome | null>(null);
     const [revealedStatus, setRevealedStatus] = useState(false);
 
-    const fadeAnim = useRef(new Animated.Value(0)).current;
-    const shakeAnim = useRef(new Animated.Value(0)).current;
+    // Voltea la carta del mas votado, igual que en el reparto
+    const flip = useRef(new Animated.Value(0)).current;
     const suspectsScroll = useRef<ScrollView>(null);
     const reducedMotion = useReducedMotion();
-
-    useEffect(() => {
-        Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
-    }, []);
 
     useAndroidBack(onBackToDiscussion);
 
@@ -83,20 +70,20 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     };
 
     const handleRevealEjection = () => {
-        setRevealedStatus(true);
         if (votingOutcome?.ejectedPlayer?.isImpostor) {
             Vibration.vibrate([0, 80, 40, 80, 40, 200]);
         } else {
             Vibration.vibrate([0, 200, 100, 200]);
         }
 
-        if (reducedMotion) return;
-        Animated.sequence([
-            Animated.timing(shakeAnim, { toValue: 8, duration: 40, useNativeDriver: true }),
-            Animated.timing(shakeAnim, { toValue: -8, duration: 40, useNativeDriver: true }),
-            Animated.timing(shakeAnim, { toValue: 6, duration: 40, useNativeDriver: true }),
-            Animated.timing(shakeAnim, { toValue: 0, duration: 40, useNativeDriver: true }),
-        ]).start();
+        if (reducedMotion) {
+            setRevealedStatus(true);
+            return;
+        }
+        Animated.timing(flip, { toValue: 1, duration: 200, useNativeDriver: true }).start(() => {
+            setRevealedStatus(true);
+            Animated.timing(flip, { toValue: 0, duration: 240, useNativeDriver: true }).start();
+        });
     };
 
     const handleGoToNextRound = () => {
@@ -110,719 +97,205 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
         onVotedComplete();
     };
 
+    const { width, height } = useWindowDimensions();
+    const insets = useSafeAreaInsets();
     if (!currentVoter) return null;
 
+    // Cartas solapadas como en la mano; con mucha gente se estrechan y se desplazan
+    const suspects = gameState.players.filter(p => p.id !== currentVoter.id);
+    const stripHeight = Math.max(92, Math.min(168, (height - 330) / suspects.length + OVERLAP));
+    const maskSize = Math.min(80, stripHeight - 34);
+    const selectedName = suspects.find(p => p.id === selectedSuspectId)?.name;
+    const isLastVoter = activeVoterIndex === totalPlayers - 1;
+
+    const ejected = votingOutcome?.ejectedPlayer ?? null;
+    const isGameOver = votingOutcome?.isGameOver ?? false;
+    const nextRound = (votingOutcome?.currentRound ?? 1) + 1;
+    const verdict = !ejected
+        ? {
+              title: 'Empate',
+              text: isGameOver
+                  ? 'Era la última ronda: el impostor se salva y gana.'
+                  : 'Nadie sale. El impostor sigue en la mesa.',
+          }
+        : !revealedStatus
+        ? {
+              title: 'El más votado',
+              text: `${ejected.votesReceived} de ${totalPlayers} votos`,
+          }
+        : ejected.isImpostor
+        ? { title: '¡Lo atraparon!', text: 'La tripulación gana la partida.' }
+        : {
+              title: 'Se equivocaron',
+              text: isGameOver
+                  ? 'Era la última ronda: el impostor se salva y gana.'
+                  : 'El impostor sigue en la mesa.',
+          };
+
     return (
-        <View style={styles.container}>
-            <LinearGradient
-                colors={gradients.appBackground}
-                style={StyleSheet.absoluteFillObject}
-            />
-
-            <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
-                {/* Header */}
-                <View style={styles.header}>
-                    <View style={styles.topNavRow}>
-                        <TouchableOpacity accessibilityRole="button" onPress={onBackToDiscussion} style={styles.backBtn} activeOpacity={0.7}>
-                            <Ionicons name="arrow-back" size={16} color={colors.textSecondary} />
-                            <Text style={styles.backBtnText}>Volver a Debate</Text>
-                        </TouchableOpacity>
-
-                        <View style={styles.roundHeaderBadge}>
-                            <Text style={styles.roundHeaderBadgeText}>
-                                Ronda {gameState.currentRound} de {gameState.maxRounds}
-                            </Text>
-                        </View>
-                    </View>
-
-                    <View style={styles.voterHeaderCard}>
-                        <View style={styles.voterRow}>
-                            <PlayerAvatar name={currentVoter.name} index={currentVoter.id} size={48} />
-                            <View style={{ flex: 1 }}>
-                                <Text style={styles.title} numberOfLines={1}>
-                                    Vota {currentVoter.name}
-                                </Text>
-                                <Text style={styles.subtitle}>
-                                    {activeVoterIndex === 0
-                                        ? `Voto 1 de ${totalPlayers}`
-                                        : `Voto ${activeVoterIndex + 1} de ${totalPlayers} · pásale el teléfono`}
-                                </Text>
-                            </View>
-                        </View>
-
-                        {/* Progress */}
-                        <View style={styles.progressBarBg}>
-                            <View
-                                style={[
-                                    styles.progressBarFill,
-                                    { width: `${((activeVoterIndex + 1) / totalPlayers) * 100}%` },
-                                ]}
-                            />
-                        </View>
-                    </View>
-                </View>
-
-                {/* Prompt Card */}
-                <View style={styles.promptCard}>
-                    <Ionicons name="finger-print" size={18} color={colors.impostor} style={{ marginRight: 8 }} />
-                    <Text style={styles.promptText}>
-                        ¿Quién crees que es el impostor?
-                    </Text>
-                </View>
-
-                {/* Suspects List */}
-                <ScrollView
-                    ref={suspectsScroll}
-                    style={styles.suspectsScroll}
-                    contentContainerStyle={styles.suspectsGrid}
-                    showsVerticalScrollIndicator={false}
+        <Screen>
+            <View style={styles.header}>
+                <TopBar label="Debate" onPress={onBackToDiscussion}>
+                    <T color={palette.paper}>Voto {activeVoterIndex + 1} de {totalPlayers}</T>
+                </TopBar>
+                <T
+                    kind="display"
+                    size={fitLine(`Vota ${currentVoter.name}`, width - 40, 34, 18)}
+                    color={palette.paper}
+                    numberOfLines={1}
+                    accessibilityRole="header"
                 >
-                    {gameState.players.map((player) => {
-                        const isSelf = player.id === currentVoter.id;
-                        const isSelected = selectedSuspectId === player.id;
+                    Vota {currentVoter.name}
+                </T>
+                <T kind="medium" size={17} color={palette.paper}>¿Quién crees que es el impostor?</T>
+            </View>
 
-                        return (
-                            <TouchableOpacity
-                                accessibilityRole="button"
-                                key={player.id}
-                                style={[
-                                    styles.suspectCard,
-                                    isSelected && styles.suspectCardSelected,
-                                    isSelf && styles.suspectCardSelf,
-                                ]}
-                                onPress={() => handleSelectVote(player.id)}
-                                disabled={isSelf}
-                                accessibilityState={{ selected: isSelected, disabled: isSelf }}
-                                activeOpacity={0.8}
-                            >
-                                <LinearGradient
-                                    colors={
-                                        isSelected
-                                            ? ['rgba(255, 42, 85, 0.3)', 'rgba(255, 42, 85, 0.08)']
-                                            : gradients.cardGlass
-                                    }
-                                    style={styles.suspectGradient}
-                                >
-                                    <PlayerAvatar name={player.name} index={player.id} size={40} />
-
-                                    <View style={{ flex: 1 }}>
-                                        <Text
-                                            style={[
-                                                styles.suspectName,
-                                                isSelected && { color: colors.impostorLight },
-                                            ]}
-                                            numberOfLines={1}
-                                        >
-                                            {player.name}
-                                        </Text>
-                                        {isSelf && (
-                                            <Text style={styles.selfLabel}>No puedes votarte</Text>
-                                        )}
-                                    </View>
-
-                                    {isSelected ? (
-                                        <View style={styles.suspectTagBox}>
-                                            <Ionicons name="checkmark-circle" size={18} color={colors.impostor} />
-                                        </View>
-                                    ) : isSelf ? null : (
-                                        <View style={styles.emptyCheckRadio} />
-                                    )}
-                                </LinearGradient>
-                            </TouchableOpacity>
-                        );
-                    })}
-                </ScrollView>
-
-                {/* Fixed Bottom CTA Bar */}
-                <View style={styles.bottomBar}>
-                    <TouchableOpacity
-                        accessibilityRole="button"
-                        style={[
-                            styles.confirmVoteBtn,
-                        ]}
-                        onPress={handleConfirmVote}
-                        disabled={selectedSuspectId === null}
-                        activeOpacity={0.85}
-                    >
-                        <LinearGradient
-                            colors={
-                                selectedSuspectId !== null
-                                    ? ['#FF2A55', '#D6133C']
-                                    : ['#232635', '#1B1E2B']
-                            }
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.confirmVoteGradient}
+            <ScrollView
+                ref={suspectsScroll}
+                style={styles.flex}
+                contentContainerStyle={styles.hand}
+                showsVerticalScrollIndicator={false}
+            >
+                {suspects.map((player, position) => {
+                    const selected = player.id === selectedSuspectId;
+                    const ink = selected ? palette.paper : palette.navy;
+                    return (
+                        <TouchableOpacity
+                            key={player.id}
+                            style={[
+                                styles.strip,
+                                { height: stripHeight, marginTop: position === 0 ? 0 : -OVERLAP },
+                                selected && styles.stripSelected,
+                            ]}
+                            onPress={() => handleSelectVote(player.id)}
+                            activeOpacity={0.9}
+                            accessibilityRole="button"
+                            accessibilityLabel={player.name}
+                            accessibilityState={{ selected }}
                         >
-                            <Text
-                                style={[
-                                    styles.confirmVoteText,
-                                    selectedSuspectId === null && { color: colors.textMuted },
-                                ]}
-                            >
-                                {selectedSuspectId === null
-                                    ? 'Elige un sospechoso'
-                                    : activeVoterIndex < totalPlayers - 1
-                                    ? 'Confirmar Voto'
-                                    : 'Ver Veredicto del Grupo'}
-                            </Text>
-                            {selectedSuspectId !== null ? (
-                                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 8 }} />
-                            ) : null}
-                        </LinearGradient>
-                    </TouchableOpacity>
-                </View>
-            </Animated.View>
+                            <Mask index={player.id} size={maskSize} tint={selected ? palette.paper : undefined} />
+                            <View style={styles.flex}>
+                                <T kind="display" size={fitLine(player.name, width - 220, 25, 15)} color={ink} numberOfLines={1}>
+                                    {player.name}
+                                </T>
+                                {selected ? <T kind="medium" color={ink}>Tu sospecha</T> : null}
+                            </View>
+                            {selected ? <Ionicons name="checkmark" size={34} color={ink} /> : null}
+                        </TouchableOpacity>
+                    );
+                })}
+            </ScrollView>
 
-            {/* Verdict / Trial Modal */}
+            <View style={styles.footer}>
+                <Button
+                    label={selectedName ? `Votar por ${selectedName}` : 'Elige una carta'}
+                    tone="paper"
+                    disabled={!selectedName}
+                    onPress={handleConfirmVote}
+                />
+                <T kind="medium" size={15} color={palette.paper} center style={styles.pass}>
+                    {isLastVoter ? 'Es el último voto' : 'Después, pasa el teléfono'}
+                </T>
+            </View>
+
             <Modal
                 visible={showEjectionModal}
-                transparent
                 animationType="fade"
                 // El veredicto no se descarta: hay que elegir como sigue la partida
                 onRequestClose={() => {}}
             >
-                <View style={styles.ejectionOverlay}>
-                    <Animated.View
-                        style={[
-                            styles.ejectionCard,
-                            { transform: [{ translateX: shakeAnim }] },
-                        ]}
-                    >
-                        <LinearGradient
-                            colors={gradients.sheetGlass}
-                            style={styles.ejectionGradient}
+                <View style={[styles.verdict, { paddingTop: 24 + insets.top, paddingBottom: 16 + insets.bottom }]}>
+                    <View style={styles.verdictBody}>
+                        <T kind="display" size={34} color={palette.paper} center accessibilityRole="header">
+                            {verdict.title}
+                        </T>
+                        <Animated.View
+                            style={{
+                                transform: [
+                                    { rotate: '-2deg' },
+                                    { scaleX: flip.interpolate({ inputRange: [0, 1], outputRange: [1, 0.02] }) },
+                                ],
+                            }}
                         >
-                            <View style={styles.verdictHeaderBox}>
-                                <MaterialCommunityIcons name="gavel" size={24} color={colors.impostor} />
-                                <Text style={styles.ejectionHeaderTitle}>VEREDICTO DEL GRUPO</Text>
-                            </View>
-
-                            {/* Round Badge */}
-                            {votingOutcome && (
-                                <View style={styles.verdictRoundBadge}>
-                                    <Text style={styles.verdictRoundBadgeText}>
-                                        RONDA {votingOutcome.currentRound} DE {votingOutcome.maxRounds}
-                                    </Text>
-                                </View>
-                            )}
-
-                            {votingOutcome?.ejectedPlayer ? (
-                                <>
-                                    <Text style={styles.ejectedLabel}>El más votado, con {votingOutcome.ejectedPlayer.votesReceived} de {totalPlayers} votos</Text>
-                                    <View style={styles.ejectedNameBox}>
-                                        <Text style={styles.ejectedPlayerName}>
-                                            {votingOutcome.ejectedPlayer.name}
-                                        </Text>
-                                    </View>
-
-                                    {!revealedStatus ? (
-                                        <TouchableOpacity
-                                            accessibilityRole="button"
-                                            style={styles.revealIdentityBtn}
-                                            onPress={handleRevealEjection}
-                                            activeOpacity={0.85}
-                                        >
-                                            <LinearGradient
-                                                colors={['#7952FF', '#FF2A55']}
-                                                start={{ x: 0, y: 0 }}
-                                                end={{ x: 1, y: 0 }}
-                                                style={styles.revealIdentityGradient}
-                                            >
-                                                <Ionicons name="eye-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
-                                                <Text style={styles.revealIdentityText}>
-                                                    Revelar Identidad
-                                                </Text>
-                                            </LinearGradient>
-                                        </TouchableOpacity>
-                                    ) : (
-                                        <View style={styles.verdictResultBox}>
-                                            <View
-                                                style={[
-                                                    styles.verdictIconCircle,
-                                                    {
-                                                        backgroundColor: votingOutcome.ejectedPlayer.isImpostor
-                                                            ? 'rgba(255, 42, 85, 0.2)'
-                                                            : 'rgba(0, 240, 255, 0.2)',
-                                                    },
-                                                ]}
-                                            >
-                                                {votingOutcome.ejectedPlayer.isImpostor ? (
-                                                    <MaterialCommunityIcons name="knife-military" size={40} color={colors.impostor} />
-                                                ) : (
-                                                    <Ionicons name="shield-checkmark" size={40} color={colors.cyan} />
-                                                )}
-                                            </View>
-
-                                            <Text
-                                                style={[
-                                                    styles.verdictRoleText,
-                                                    {
-                                                        color: votingOutcome.ejectedPlayer.isImpostor
-                                                            ? colors.impostor
-                                                            : colors.cyan,
-                                                    },
-                                                ]}
-                                            >
-                                                {votingOutcome.ejectedPlayer.isImpostor
-                                                    ? '¡ERA EL IMPOSTOR!'
-                                                    : '¡ERA UN TRIPULANTE!'}
-                                            </Text>
-
-                                            <Text style={styles.verdictSub}>
-                                                {votingOutcome.ejectedPlayer.isImpostor
-                                                    ? '¡La tripulación descubrió al impostor y gana la partida!'
-                                                    : votingOutcome.isGameOver
-                                                    ? 'Era la última ronda: el impostor sobrevivió y gana la partida.'
-                                                    : `"${votingOutcome.ejectedPlayer.name}" era inocente. El impostor sigue en juego.`}
-                                            </Text>
-
-                                            {/* If game is over (Impostor caught OR reached max rounds) */}
-                                            {votingOutcome.isGameOver ? (
-                                                <TouchableOpacity
-                                                    accessibilityRole="button"
-                                                    style={styles.goToResultsBtn}
-                                                    onPress={handleGoToResults}
-                                                    activeOpacity={0.85}
-                                                >
-                                                    <LinearGradient
-                                                        colors={['#00B894', '#00F59B']}
-                                                        style={styles.goToResultsGradient}
-                                                    >
-                                                        <Text style={styles.goToResultsText}>
-                                                            Ver Resultados Finales
-                                                        </Text>
-                                                        <Ionicons name="arrow-forward" size={18} color="#07080C" style={{ marginLeft: 6 }} />
-                                                    </LinearGradient>
-                                                </TouchableOpacity>
-                                            ) : (
-                                                /* If game continues to next round */
-                                                <View style={styles.roundActionCol}>
-                                                    <TouchableOpacity
-                                                        accessibilityRole="button"
-                                                        style={styles.nextRoundPrimaryBtn}
-                                                        onPress={handleGoToNextRound}
-                                                        activeOpacity={0.85}
-                                                    >
-                                                        <LinearGradient
-                                                            colors={['#7952FF', '#9D7DFF']}
-                                                            style={styles.nextRoundGradient}
-                                                        >
-                                                            <Text style={styles.nextRoundText}>
-                                                                Ir a la ronda {votingOutcome.currentRound + 1} de {votingOutcome.maxRounds}
-                                                            </Text>
-                                                        </LinearGradient>
-                                                    </TouchableOpacity>
-
-                                                    <TouchableOpacity
-                                                        accessibilityRole="button"
-                                                        style={styles.endGameNowBtn}
-                                                        onPress={handleGoToResults}
-                                                    >
-                                                        <Text style={styles.endGameNowText}>
-                                                            Terminar partida y revelar ahora
-                                                        </Text>
-                                                    </TouchableOpacity>
-                                                </View>
-                                            )}
-                                        </View>
-                                    )}
-                                </>
+                            {ejected ? (
+                                <Card
+                                    corner={revealedStatus ? cornerFor(ejected.name, ejected.id) : '?'}
+                                    cornerSize={34}
+                                    style={[styles.verdictCard, height < 700 && styles.verdictCardShort]}
+                                >
+                                    <Mask index={ejected.id} size={height < 700 ? 84 : 132} />
+                                    <T
+                                        kind="display"
+                                        size={fitLine(ejected.name, 216, 32, 16)}
+                                        center
+                                        numberOfLines={1}
+                                    >
+                                        {ejected.name}
+                                    </T>
+                                    <T size={18} center accessibilityLiveRegion="polite">
+                                        {!revealedStatus
+                                            ? '¿Es el impostor?'
+                                            : ejected.isImpostor
+                                            ? 'era el impostor'
+                                            : 'era tripulante'}
+                                    </T>
+                                </Card>
                             ) : (
-                                /* TIE STATE */
-                                <View style={styles.tieBox}>
-                                    <Ionicons name="scale-outline" size={44} color={colors.warning} style={{ marginBottom: 8 }} />
-                                    <Text style={styles.tieTitle}>EMPATE</Text>
-                                    <Text style={styles.tieSub}>
-                                        {votingOutcome?.isGameOver
-                                            ? 'No hubo consenso. El impostor aguantó hasta la última ronda y gana la partida.'
-                                            : 'No hubo consenso para expulsar a un sospechoso. El impostor sigue libre.'}
-                                    </Text>
-
-                                    {votingOutcome?.isGameOver ? (
-                                        <TouchableOpacity
-                                            accessibilityRole="button"
-                                            style={styles.goToResultsBtn}
-                                            onPress={handleGoToResults}
-                                        >
-                                            <LinearGradient
-                                                colors={['#7952FF', '#9D7DFF']}
-                                                style={styles.goToResultsGradient}
-                                            >
-                                                <Text style={[styles.goToResultsText, { color: '#FFFFFF' }]}>Ver Resultados</Text>
-                                            </LinearGradient>
-                                        </TouchableOpacity>
-                                    ) : (
-                                        <View style={styles.roundActionCol}>
-                                            <TouchableOpacity
-                                                accessibilityRole="button"
-                                                style={styles.nextRoundPrimaryBtn}
-                                                onPress={handleGoToNextRound}
-                                                activeOpacity={0.85}
-                                            >
-                                                <LinearGradient
-                                                    colors={['#7952FF', '#9D7DFF']}
-                                                    style={styles.nextRoundGradient}
-                                                >
-                                                    <Text style={styles.nextRoundText}>
-                                                        Ir a la ronda {(votingOutcome?.currentRound || 1) + 1} de {votingOutcome?.maxRounds || 2}
-                                                    </Text>
-                                                </LinearGradient>
-                                            </TouchableOpacity>
-
-                                            <TouchableOpacity
-                                                accessibilityRole="button"
-                                                style={styles.endGameNowBtn}
-                                                onPress={handleGoToResults}
-                                            >
-                                                <Text style={styles.endGameNowText}>
-                                                    Terminar partida y revelar ahora
-                                                </Text>
-                                            </TouchableOpacity>
-                                        </View>
-                                    )}
-                                </View>
+                                <Card corner="=" cornerSize={34} style={[styles.verdictCard, height < 700 && styles.verdictCardShort]}>
+                                    <MaterialCommunityIcons name="scale-balance" size={132} color={palette.red} />
+                                </Card>
                             )}
-                        </LinearGradient>
-                    </Animated.View>
+                        </Animated.View>
+                        <T kind="medium" size={18} color={palette.paper} center style={styles.verdictText}>
+                            {verdict.text}
+                        </T>
+                    </View>
+
+                    {ejected && !revealedStatus ? (
+                        <Button label="Voltear la carta" onPress={handleRevealEjection} />
+                    ) : isGameOver ? (
+                        <Button label="Ver resultados" onPress={handleGoToResults} />
+                    ) : (
+                        <View>
+                            <Button
+                                label={`Ir a la ronda ${nextRound} de ${votingOutcome?.maxRounds ?? nextRound}`}
+                                onPress={handleGoToNextRound}
+                            />
+                            <LinkButton label="Terminar y revelar ahora" onPress={handleGoToResults} />
+                        </View>
+                    )}
                 </View>
             </Modal>
-        </View>
+        </Screen>
     );
 };
 
+const OVERLAP = 14;
+
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.bgDeep,
-    },
-    content: {
-        flex: 1,
+    flex: { flex: 1 },
+    header: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 12, gap: 4 },
+    hand: { paddingHorizontal: 20, paddingVertical: 10 },
+    strip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 18,
         paddingHorizontal: 20,
-        paddingTop: 12,
+        borderRadius: 20,
+        borderWidth: 3,
+        borderColor: palette.red,
+        backgroundColor: palette.paper,
     },
-    header: {
-        marginBottom: 14,
+    stripSelected: {
+        backgroundColor: palette.navy,
+        zIndex: 1,
+        transform: [{ translateX: -4 }, { rotate: '-2deg' }],
     },
-    topNavRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 10,
-    },
-    backBtn: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingVertical: 4,
-    },
-    backBtnText: {
-        color: colors.textSecondary,
-        fontSize: 13,
-        fontWeight: '700',
-    },
-    roundHeaderBadge: {
-        backgroundColor: 'rgba(121, 82, 255, 0.2)',
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: colors.primaryLight,
-    },
-    roundHeaderBadgeText: {
-        fontSize: 12,
-        fontWeight: '800',
-        color: colors.primaryLight,
-    },
-    voterHeaderCard: {
-        backgroundColor: colors.bgCard,
-        borderRadius: 18,
-        padding: 16,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    voterRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    title: {
-        fontSize: 22,
-        fontWeight: '900',
-        color: colors.textPrimary,
-    },
-    subtitle: {
-        fontSize: 13,
-        color: colors.textMuted,
-        marginTop: 2,
-    },
-    progressBarBg: {
-        height: 4,
-        backgroundColor: colors.bgElevated,
-        borderRadius: 2,
-        overflow: 'hidden',
-        marginTop: 12,
-    },
-    progressBarFill: {
-        height: '100%',
-        backgroundColor: colors.impostor,
-    },
-    promptCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255, 42, 85, 0.1)',
-        borderRadius: 14,
-        padding: 12,
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.25)',
-    },
-    promptText: {
-        fontSize: 13,
-        fontWeight: '700',
-        color: colors.textPrimary,
-        flex: 1,
-    },
-    suspectsScroll: {
-        flex: 1,
-    },
-    suspectsGrid: {
-        gap: 8,
-        paddingBottom: 24,
-    },
-    suspectCard: {
-        borderRadius: 16,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    suspectCardSelected: {
-        borderColor: colors.impostor,
-        borderWidth: 1.5,
-    },
-    suspectCardSelf: {
-        opacity: 0.55,
-    },
-    suspectGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        padding: 12,
-        gap: 12,
-    },
-    suspectName: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: colors.textPrimary,
-    },
-    selfLabel: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginTop: 1,
-    },
-    suspectTagBox: {
-        padding: 4,
-    },
-    emptyCheckRadio: {
-        width: 18,
-        height: 18,
-        borderRadius: 9,
-        borderWidth: 1.5,
-        borderColor: colors.borderLight,
-    },
-    bottomBar: {
-        marginHorizontal: -20,
-        paddingHorizontal: 20,
-        paddingTop: 14,
-        paddingBottom: 16,
-        backgroundColor: 'rgba(7, 8, 12, 0.95)',
-        borderTopWidth: 1,
-        borderTopColor: colors.borderSubtle,
-    },
-    confirmVoteBtn: {
-        borderRadius: 16,
-        overflow: 'hidden',
-    },
-    confirmVoteGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 16,
-    },
-    confirmVoteText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-        letterSpacing: 0.3,
-    },
-    ejectionOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.92)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 24,
-    },
-    ejectionCard: {
-        width: '100%',
-        maxWidth: 360,
-        borderRadius: 26,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    ejectionGradient: {
-        padding: 24,
-        alignItems: 'center',
-    },
-    verdictHeaderBox: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginBottom: 6,
-    },
-    ejectionHeaderTitle: {
-        fontSize: 12,
-        fontWeight: '900',
-        color: colors.impostor,
-        letterSpacing: 2,
-    },
-    verdictRoundBadge: {
-        backgroundColor: 'rgba(121, 82, 255, 0.2)',
-        paddingHorizontal: 10,
-        paddingVertical: 3,
-        borderRadius: 8,
-        marginBottom: 14,
-        borderWidth: 1,
-        borderColor: colors.primary,
-    },
-    verdictRoundBadgeText: {
-        fontSize: 11,
-        fontWeight: '800',
-        color: colors.primaryLight,
-        letterSpacing: 1,
-    },
-    ejectedLabel: {
-        fontSize: 13,
-        color: colors.textMuted,
-        marginBottom: 8,
-    },
-    ejectedNameBox: {
-        backgroundColor: 'rgba(255, 42, 85, 0.15)',
-        paddingHorizontal: 24,
-        paddingVertical: 12,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: colors.impostor,
-        marginBottom: 20,
-    },
-    ejectedPlayerName: {
-        fontSize: 24,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        textAlign: 'center',
-    },
-    revealIdentityBtn: {
-        width: '100%',
-        borderRadius: 14,
-        overflow: 'hidden',
-    },
-    revealIdentityGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 15,
-    },
-    revealIdentityText: {
-        color: '#FFFFFF',
-        fontSize: 15,
-        fontWeight: '900',
-    },
-    verdictResultBox: {
-        width: '100%',
-        alignItems: 'center',
-    },
-    verdictIconCircle: {
-        width: 72,
-        height: 72,
-        borderRadius: 36,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 12,
-    },
-    verdictRoleText: {
-        fontSize: 22,
-        fontWeight: '900',
-        letterSpacing: 1,
-        textAlign: 'center',
-    },
-    verdictSub: {
-        fontSize: 13,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        marginTop: 4,
-        marginBottom: 18,
-        lineHeight: 18,
-    },
-    goToResultsBtn: {
-        width: '100%',
-        borderRadius: 14,
-        overflow: 'hidden',
-    },
-    goToResultsGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 15,
-    },
-    goToResultsText: {
-        color: '#07080C',
-        fontSize: 15,
-        fontWeight: '900',
-    },
-    roundActionCol: {
-        width: '100%',
-        gap: 10,
-    },
-    nextRoundPrimaryBtn: {
-        width: '100%',
-        borderRadius: 14,
-        overflow: 'hidden',
-    },
-    nextRoundGradient: {
-        paddingVertical: 15,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    nextRoundText: {
-        color: '#FFFFFF',
-        fontSize: 15,
-        fontWeight: '900',
-    },
-    endGameNowBtn: {
-        minHeight: 44,
-        justifyContent: 'center',
-        alignItems: 'center',
-        paddingVertical: 6,
-    },
-    endGameNowText: {
-        fontSize: 13,
-        color: colors.textMuted,
-        fontWeight: '700',
-    },
-    tieBox: {
-        alignItems: 'center',
-        width: '100%',
-    },
-    tieTitle: {
-        fontSize: 18,
-        fontWeight: '900',
-        color: colors.warning,
-        marginBottom: 6,
-    },
-    tieSub: {
-        fontSize: 13,
-        color: colors.textMuted,
-        textAlign: 'center',
-        marginBottom: 18,
-        lineHeight: 18,
-    },
+    footer: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 12, gap: 8 },
+    pass: { minHeight: 22 },
+    verdict: { flex: 1, backgroundColor: palette.red, paddingHorizontal: 20 },
+    verdictBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 26 },
+    verdictCard: { width: 252, height: 350, borderRadius: 22, gap: 12 },
+    verdictCardShort: { width: 220, height: 280 },
+    verdictText: { lineHeight: 25, maxWidth: 300 },
 });
