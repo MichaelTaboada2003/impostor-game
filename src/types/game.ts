@@ -52,6 +52,7 @@ export interface GameState {
     undercoverWord?: string;
     currentPlayerIndex: number;
     phase: 'setup' | 'player-names' | 'theme-selection' | 'role-distribution' | 'playing' | 'voting' | 'results';
+    starterId: number; // Quien da la primera pista de la ronda
     currentRound: number;
     maxRounds: number;
     ejectedPlayerId?: number | null;

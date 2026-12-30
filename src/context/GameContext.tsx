@@ -32,6 +32,7 @@ interface GameContextType {
     replayCurrentTheme: () => void;
     nextPlayer: () => void;
     setPhase: (phase: GameState['phase']) => void;
+    setStarter: (playerId: number) => void;
     resetGame: () => void;
     getCurrentPlayer: () => Player | null;
     addCustomTheme: (theme: Theme) => Promise<Theme[]>;
@@ -70,6 +71,8 @@ export const calculateMaxRounds = (numPlayers: number): number => {
     return 4; // Máximo 4 rondas
 };
 
+const randomIndex = (length: number): number => Math.floor(Math.random() * length);
+
 export const defaultPlayerName = (index: number): string => `Jugador ${index + 1}`;
 export const isDefaultPlayerName = (name: string): boolean => /^Jugador \d+$/.test(name.trim());
 
@@ -89,6 +92,7 @@ const initialGameState: GameState = {
     secretHint: '',
     undercoverWord: '',
     currentPlayerIndex: 0,
+    starterId: 0,
     phase: 'setup',
     currentRound: 1,
     maxRounds: 2,
@@ -359,6 +363,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             undercoverWord,
             players,
             currentPlayerIndex: 0,
+            starterId: randomIndex(numberOfPlayers),
             phase: 'role-distribution',
             currentRound: 1,
             maxRounds,
@@ -385,6 +390,10 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             }
             return { ...prev, currentPlayerIndex: nextIndex };
         });
+    };
+
+    const setStarter = (playerId: number) => {
+        applyGameState(prev => ({ ...prev, starterId: playerId }));
     };
 
     const setPhase = (phase: GameState['phase']) => {
@@ -573,8 +582,10 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const continueToNextRound = () => {
         debateClock.current = { elapsedMs: 0, extraMs: 0 };
+        const starterId = randomIndex(gameStateRef.current.players.length);
         applyGameState(prev => ({
             ...prev,
+            starterId,
             currentRound: prev.currentRound + 1,
             ejectedPlayerId: null,
             // Sin esto el historial arrastraba los votos de la ronda anterior
@@ -609,6 +620,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 replayCurrentTheme,
                 nextPlayer,
                 setPhase,
+                setStarter,
                 resetGame,
                 getCurrentPlayer,
                 addCustomTheme,
