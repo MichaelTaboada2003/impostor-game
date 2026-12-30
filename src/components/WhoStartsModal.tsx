@@ -10,7 +10,7 @@ import {
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { MaterialCommunityIcons, Ionicons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from './icons';
 import { Player } from '../types/game';
 import { colors, gradients } from '../styles/colors';
 
@@ -160,7 +160,7 @@ export const WhoStartsModal: React.FC<WhoStartsModalProps> = ({
                                     <View style={styles.innerPlayerBadge}>
                                         <View style={styles.avatarPill}>
                                             {isSpinning ? (
-                                                <Feather name="loader" size={24} color={colors.cyan} />
+                                                <Ionicons name="shuffle" size={24} color={colors.cyan} />
                                             ) : (
                                                 <MaterialCommunityIcons name="crown" size={28} color={colors.warning} />
                                             )}
@@ -195,7 +195,7 @@ export const WhoStartsModal: React.FC<WhoStartsModalProps> = ({
                                 disabled={isSpinning}
                                 activeOpacity={0.75}
                             >
-                                <Feather name="refresh-cw" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                                <Ionicons name="refresh" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
                                 <Text style={styles.spinAgainText}>Girar</Text>
                             </TouchableOpacity>
 

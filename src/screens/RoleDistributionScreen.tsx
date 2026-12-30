@@ -13,9 +13,10 @@ import {
 } from 'react-native';
 
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { colors, gradients } from '../styles/colors';
+import { useAndroidBack } from '../hooks/device';
 
 const { width } = Dimensions.get('window');
 
@@ -40,7 +41,6 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
 }) => {
     const {
         gameState,
-        markPlayerAsSeen,
         nextPlayer,
         getCurrentPlayer,
         allThemes,
@@ -174,17 +174,16 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
         } else {
             Vibration.vibrate(60);
         }
-
-        if (currentPlayer) {
-            markPlayerAsSeen(currentPlayer.id);
-        }
     };
 
     const handleNext = () => {
-        if (!canAdvance) return;
+        // La ref cambia al instante y el estado no: sin ella, un doble toque
+        // avanzaba dos veces y dejaba a un jugador sin ver su palabra.
+        if (!canAdvance || cardStateRef.current !== 'revealed') return;
         Vibration.vibrate(20);
         const isLastPlayer = gameState.currentPlayerIndex === gameState.players.length - 1;
         if (isLastPlayer) {
+            cardStateRef.current = 'waiting';
             onComplete();
         } else {
             resetToWaiting();
@@ -197,6 +196,8 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
         setShowExitModal(true);
     };
 
+    useAndroidBack(handleOpenExitModal);
+
     const handleChangeTheme = () => {
         setShowExitModal(false);
         onBack();
@@ -205,7 +206,6 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
     const handleResetAll = () => {
         setShowExitModal(false);
         resetGame();
-        onBack();
     };
 
     const progressWidth = holdProgress.interpolate({

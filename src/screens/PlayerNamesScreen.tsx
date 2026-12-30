@@ -12,11 +12,12 @@ import {
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { SavedGroupsModal } from '../components/SavedGroupsModal';
 import { colors, gradients } from '../styles/colors';
 import { PlayerGroup } from '../types/game';
+import { useAndroidBack } from '../hooks/device';
 
 interface PlayerNamesScreenProps {
     onBack: () => void;
@@ -51,6 +52,8 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
 
     const [showGroupsModal, setShowGroupsModal] = useState(false);
     const { numberOfPlayers } = gameState.config;
+
+    useAndroidBack(onBack);
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const headerAnim = useRef(new Animated.Value(-15)).current;

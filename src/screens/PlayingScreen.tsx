@@ -11,10 +11,12 @@ import {
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { WhoStartsModal } from '../components/WhoStartsModal';
+import { DebateTimer } from '../components/DebateTimer';
 import { colors, gradients } from '../styles/colors';
+import { useAndroidBack } from '../hooks/device';
 
 const { width } = Dimensions.get('window');
 
@@ -27,16 +29,10 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
     onStartVoting,
     onNewGame,
 }) => {
-    const { gameState, resetGame, allThemes } = useGame();
+    const { gameState, resetGame, allThemes, debateClock } = useGame();
     const [showQuickReveal, setShowQuickReveal] = useState(false);
     const [showWhoStarts, setShowWhoStarts] = useState(false);
 
-    const targetSeconds = gameState.config.roundTimerSeconds || 0;
-    const isCountdown = targetSeconds > 0;
-    const [timer, setTimer] = useState(isCountdown ? targetSeconds : 0);
-    const [isTimerRunning, setIsTimerRunning] = useState(true);
-
-    const pulseAnim = useRef(new Animated.Value(1)).current;
     const fadeAnim = useRef(new Animated.Value(0)).current;
 
     const currentTheme = allThemes.find(t => t.id === gameState.config.themeId);
@@ -44,46 +40,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
 
     useEffect(() => {
         Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
-
-        // El bucle se guarda para poder detenerlo: sin esto seguia corriendo
-        // despues de desmontar la pantalla.
-        const loop = Animated.loop(
-            Animated.sequence([
-                Animated.timing(pulseAnim, { toValue: 1.04, duration: 900, useNativeDriver: true }),
-                Animated.timing(pulseAnim, { toValue: 1, duration: 900, useNativeDriver: true }),
-            ])
-        );
-        loop.start();
-        return () => loop.stop();
     }, []);
-
-    // El updater solo cuenta: es una funcion pura. React puede reejecutar un
-    // updater (y en desarrollo lo hace siempre), asi que tener dentro la
-    // vibracion y un setState disparaba el aviso por duplicado en cada tic.
-    useEffect(() => {
-        if (!isTimerRunning) return;
-        const id = setInterval(() => {
-            setTimer(prev => (isCountdown ? Math.max(0, prev - 1) : prev + 1));
-        }, 1000);
-        return () => clearInterval(id);
-    }, [isTimerRunning, isCountdown]);
-
-    // Los avisos del tramo final viven aparte, atados al valor ya confirmado.
-    useEffect(() => {
-        if (!isCountdown) return;
-        if (timer === 0) {
-            setIsTimerRunning(false);
-            Vibration.vibrate([0, 150, 80, 150, 80, 300]);
-        } else if (timer <= 10) {
-            Vibration.vibrate(30);
-        }
-    }, [timer, isCountdown]);
-
-    const formatTime = (seconds: number) => {
-        const mins = Math.floor(seconds / 60);
-        const secs = seconds % 60;
-        return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    };
 
     const handleNewGame = () => {
         resetGame();
@@ -91,9 +48,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
     };
 
     const [showExitModal, setShowExitModal] = useState<boolean>(false);
-
-    const isNearEnd = isCountdown && timer <= 15 && timer > 0;
-    const isEnded = isCountdown && timer === 0;
+    useAndroidBack(() => setShowExitModal(true));
 
     return (
         <View style={styles.container}>
@@ -230,68 +185,11 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                         </LinearGradient>
                     </TouchableOpacity>
 
-                    {/* Cockpit Digital Timer */}
-                    <View style={styles.timerDialSection}>
-                        <TouchableOpacity
-                            onPress={() => {
-                                Vibration.vibrate(20);
-                                setIsTimerRunning(!isTimerRunning);
-                            }}
-                            activeOpacity={0.88}
-                        >
-                            <Animated.View
-                                style={[
-                                    styles.timerDialOuter,
-                                    {
-                                        transform: [{ scale: isNearEnd || isEnded ? pulseAnim : 1 }],
-                                        borderColor: isEnded
-                                            ? colors.impostor
-                                            : isNearEnd
-                                            ? colors.warning
-                                            : isTimerRunning
-                                            ? colors.borderGlow
-                                            : colors.borderSubtle,
-                                    },
-                                ]}
-                            >
-                                <LinearGradient
-                                    colors={
-                                        isEnded
-                                            ? ['#2E0B12', '#140508']
-                                            : isNearEnd
-                                            ? ['#2E1805', '#140B02']
-                                            : colors.bgElevated ? [colors.bgElevated, colors.bgCard] : ['#171A27', '#10121B']
-                                    }
-                                    style={styles.timerDialInner}
-                                >
-                                    <Text
-                                        style={[
-                                            styles.timerClockText,
-                                            isEnded && { color: colors.impostor },
-                                            isNearEnd && { color: colors.warning },
-                                        ]}
-                                    >
-                                        {formatTime(timer)}
-                                    </Text>
-                                    <View style={styles.timerStatusPill}>
-                                        <Feather
-                                            name={isTimerRunning ? 'pause' : 'play'}
-                                            size={12}
-                                            color={colors.textSecondary}
-                                            style={{ marginRight: 4 }}
-                                        />
-                                        <Text style={styles.timerStatusText}>
-                                            {isEnded
-                                                ? '¡TIEMPO AGOTADO!'
-                                                : isTimerRunning
-                                                ? 'Toca para pausar'
-                                                : 'Toca para reanudar'}
-                                        </Text>
-                                    </View>
-                                </LinearGradient>
-                            </Animated.View>
-                        </TouchableOpacity>
-                    </View>
+                    <DebateTimer
+                        targetSeconds={gameState.config.roundTimerSeconds || 0}
+                        suspended={showWhoStarts}
+                        clock={debateClock}
+                    />
 
                     {/* Turn Guidelines Card */}
                     <View style={styles.guidelinesCard}>
@@ -542,43 +440,6 @@ const styles = StyleSheet.create({
     rouletteSubtitle: {
         fontSize: 11,
         color: colors.textMuted,
-    },
-    timerDialSection: {
-        alignItems: 'center',
-        marginVertical: 6,
-    },
-    timerDialOuter: {
-        width: 170,
-        height: 170,
-        borderRadius: 85,
-        borderWidth: 2,
-        padding: 4,
-    },
-    timerDialInner: {
-        flex: 1,
-        borderRadius: 80,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    timerClockText: {
-        fontSize: 38,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        fontVariant: ['tabular-nums'],
-    },
-    timerStatusPill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: colors.bgGlassHover,
-        paddingHorizontal: 8,
-        paddingVertical: 3,
-        borderRadius: 8,
-        marginTop: 6,
-    },
-    timerStatusText: {
-        fontSize: 11,
-        color: colors.textSecondary,
-        fontWeight: '700',
     },
     guidelinesCard: {
         backgroundColor: colors.bgCard,

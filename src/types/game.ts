@@ -4,7 +4,6 @@ export interface Player {
     isImpostor: boolean;
     word: string;
     hint: string;
-    hasSeenWord: boolean;
     votedForId?: number;
     votesReceived?: number;
 }

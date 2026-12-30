@@ -15,7 +15,7 @@ import {
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from './icons';
 import { aiThemeService } from '../services/aiThemeService';
 import { Theme } from '../types/game';
 import { colors, gradients } from '../styles/colors';
@@ -25,6 +25,8 @@ interface AIThemeModalProps {
     visible: boolean;
     onClose: () => void;
     onThemeCreatedAndSelect: (theme: Theme) => void;
+    // Se cerro el generador sin jugar: la tematica se conserva para otra partida
+    onThemeSaved: (theme: Theme) => void;
 }
 
 const LOADING_MESSAGES = [
@@ -39,6 +41,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
     visible,
     onClose,
     onThemeCreatedAndSelect,
+    onThemeSaved,
 }) => {
     const [topic, setTopic] = useState('');
     const [vibe, setVibe] = useState<'casual' | 'experto' | 'picante' | 'familiar'>('casual');
@@ -49,6 +52,9 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
 
     const pulseAnim = useRef(new Animated.Value(1)).current;
     const rotateAnim = useRef(new Animated.Value(0)).current;
+    const request = useRef<AbortController | null>(null);
+
+    useEffect(() => () => request.current?.abort(), []);
 
     useEffect(() => {
         if (!isLoading) return;
@@ -81,13 +87,12 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
         };
     }, [isLoading]);
 
-    const handleGenerate = async (selectedTopic?: string) => {
-        const query = (selectedTopic || topic).trim();
-        if (!query) {
-            Alert.alert('Tema Requerido', 'Escribe un tema o selecciona una sugerencia rápida.');
-            return;
-        }
+    const handleGenerate = async () => {
+        const query = topic.trim();
+        if (!query || isLoading) return;
 
+        const controller = new AbortController();
+        request.current = controller;
         setIsLoading(true);
         setLoadingMsgIndex(0);
 
@@ -96,32 +101,45 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                 topic: query,
                 vibe,
                 wordCount,
+                signal: controller.signal,
             });
+            // Se cerro el generador mientras respondia: el resultado ya no interesa
+            if (controller.signal.aborted) return;
             Vibration.vibrate([0, 100, 50, 150]);
             setGeneratedTheme(theme);
         } catch (error: any) {
+            if (controller.signal.aborted) return;
             Alert.alert(
-                'Generación de IA',
-                error.message || 'No fue posible generar el tema. Intenta nuevamente.'
+                'No se pudo crear la temática',
+                error?.message || 'Inténtalo otra vez en un momento.'
             );
         } finally {
-            setIsLoading(false);
+            if (request.current === controller) {
+                request.current = null;
+                setIsLoading(false);
+            }
         }
     };
 
-    const handleUseTheme = () => {
-        if (generatedTheme) {
-            Vibration.vibrate(20);
-            onThemeCreatedAndSelect(generatedTheme);
-            handleClose();
-        }
-    };
-
-    const handleClose = () => {
+    const resetAndClose = () => {
+        request.current?.abort();
+        request.current = null;
         setTopic('');
         setGeneratedTheme(null);
         setIsLoading(false);
         onClose();
+    };
+
+    const handleUseTheme = () => {
+        if (!generatedTheme) return;
+        Vibration.vibrate(20);
+        onThemeCreatedAndSelect(generatedTheme);
+        resetAndClose();
+    };
+
+    const handleClose = () => {
+        if (generatedTheme && !isLoading) onThemeSaved(generatedTheme);
+        resetAndClose();
     };
 
     const spinInterpolate = rotateAnim.interpolate({
@@ -379,7 +397,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                         (!topic.trim() && !isLoading) && styles.generateButtonDisabled,
                                     ]}
                                     onPress={() => handleGenerate()}
-                                    disabled={isLoading}
+                                    disabled={isLoading || !topic.trim()}
                                     activeOpacity={0.85}
                                 >
                                     <LinearGradient
@@ -402,15 +420,17 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                 <View style={styles.actionButtonsRow}>
                                     <TouchableOpacity
                                         style={styles.secondaryRegenBtn}
+                                    disabled={isLoading}
                                         onPress={() => handleGenerate()}
                                         activeOpacity={0.8}
                                     >
-                                        <Feather name="refresh-cw" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />
+                                        <Ionicons name="refresh" size={16} color={colors.textPrimary} style={{ marginRight: 6 }} />
                                         <Text style={styles.secondaryRegenText}>Regenerar</Text>
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
                                         style={styles.primaryPlayBtn}
+                                    disabled={isLoading}
                                         onPress={handleUseTheme}
                                         activeOpacity={0.85}
                                     >

@@ -11,10 +11,11 @@ import {
     Modal,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { Player } from '../types/game';
 import { colors, gradients } from '../styles/colors';
+import { useAndroidBack } from '../hooks/device';
 
 const { width } = Dimensions.get('window');
 
@@ -49,6 +50,11 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
         Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
     }, []);
 
+    useAndroidBack(onBackToDiscussion);
+
+    // Votante ya registrado. Evita que un doble toque en confirmar salte a alguien.
+    const lastVoterId = useRef<number | null>(null);
+
     const totalPlayers = gameState.players.length;
     const currentVoter = gameState.players[activeVoterIndex];
 
@@ -58,7 +64,8 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     };
 
     const handleConfirmVote = () => {
-        if (selectedSuspectId === null) return;
+        if (selectedSuspectId === null || lastVoterId.current === currentVoter.id) return;
+        lastVoterId.current = currentVoter.id;
 
         submitVote(currentVoter.id, selectedSuspectId);
         setSelectedSuspectId(null);

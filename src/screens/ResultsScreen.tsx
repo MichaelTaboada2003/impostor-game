@@ -9,9 +9,10 @@ import {
     Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { colors, gradients } from '../styles/colors';
+import { useAndroidBack } from '../hooks/device';
 
 const { width } = Dimensions.get('window');
 
@@ -28,6 +29,8 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
     const currentTheme = allThemes.find(t => t.id === gameState.config.themeId);
     const impostors = gameState.players.filter(p => p.isImpostor);
     const isCrewmatesWinner = gameState.winner === 'crewmates';
+    // Partida terminada a mano: no gano nadie, y antes se anunciaba al impostor
+    const isUnfinished = !gameState.winner;
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const scaleAnim = useRef(new Animated.Value(0.95)).current;
@@ -50,6 +53,8 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
         resetGame();
         onNewGame();
     };
+
+    useAndroidBack(handleNewGame);
 
     return (
         <View style={styles.container}>
@@ -106,13 +111,17 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                                     { color: isCrewmatesWinner ? colors.cyan : colors.impostor },
                                 ]}
                             >
-                                {isCrewmatesWinner
+                                {isUnfinished
+                                    ? 'PARTIDA TERMINADA'
+                                    : isCrewmatesWinner
                                     ? '¡VICTORIA TRIPULANTE!'
                                     : '¡VICTORIA DEL IMPOSTOR!'}
                             </Text>
 
                             <Text style={styles.bannerSubtitle}>
-                                {isCrewmatesWinner
+                                {isUnfinished
+                                    ? 'El grupo decidió revelar antes de llegar a la última ronda.'
+                                    : isCrewmatesWinner
                                     ? 'La tripulación descubrió y expulsó al infiltrado.'
                                     : 'El impostor logró pasar desapercibido y triunfar.'}
                             </Text>
@@ -221,7 +230,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                                 end={{ x: 1, y: 0 }}
                                 style={styles.replayGradient}
                             >
-                                <Feather name="refresh-cw" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+                                <Ionicons name="refresh" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
                                 <Text style={styles.replayButtonText}>
                                     Revancha Inmediata
                                 </Text>

@@ -1,5 +1,5 @@
 import { Theme, WordEntry } from '../types/game';
-import { storageService } from './storageService';
+import { normalizeText } from '../data/undercover';
 
 // Metro solo inyecta al bundle las variables con prefijo EXPO_PUBLIC_.
 // Cualquier otro nombre (APY_GROP, GROQ_API_KEY, etc.) queda undefined en el APK.
@@ -10,7 +10,53 @@ export interface GenerateThemeOptions {
     vibe?: 'casual' | 'experto' | 'picante' | 'familiar';
     wordCount?: number;
     apiKey?: string;
+    signal?: AbortSignal;
 }
+
+const REQUEST_TIMEOUT_MS = 30000;
+const MIN_WORDS = 5;
+
+// Error con un mensaje pensado para mostrarse tal cual a quien juega.
+class AIThemeError extends Error {}
+
+const messageForStatus = (status: number): string => {
+    if (status === 401 || status === 403) return 'La clave de la IA no es válida o perdió sus permisos.';
+    if (status === 429) return 'La IA recibió demasiadas peticiones. Espera un minuto y vuelve a intentarlo.';
+    return 'El servicio de IA tuvo un problema. Inténtalo otra vez en un momento.';
+};
+
+// La respuesta es texto de un modelo: nada garantiza tipos, colores validos ni
+// que no repita palabras. Un color mal formado llegaba hasta LinearGradient.
+const toTheme = (parsed: any, topic: string): Theme => {
+    const seen = new Set<string>();
+    const words: WordEntry[] = (Array.isArray(parsed?.words) ? parsed.words : [])
+        .map((w: any) => ({
+            word: String(w?.word ?? '').trim(),
+            hint: String(w?.hint ?? '').trim(),
+            undercoverPair: w?.undercoverPair ? String(w.undercoverPair).trim() : undefined,
+        }))
+        .filter((w: WordEntry) => {
+            const id = normalizeText(w.word);
+            if (!id || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+        });
+    if (words.length < MIN_WORDS) {
+        throw new AIThemeError('La IA devolvió muy pocas palabras. Prueba con un tema más amplio.');
+    }
+
+    const icon = String(parsed.icon ?? '').trim();
+    return {
+        id: `ia_${Date.now()}_${normalizeText(topic).replace(/[^a-z0-9]+/g, '_')}`,
+        name: String(parsed.name ?? '').trim() || topic,
+        icon: icon && icon.length <= 8 ? icon : '✨',
+        color: /^#[0-9a-f]{6}$/i.test(String(parsed.color)) ? parsed.color : '#8E44AD',
+        words,
+        isAiGenerated: true,
+        createdAt: Date.now(),
+        description: `Generado por IA sobre "${topic}"`,
+    };
+};
 
 // Offline fallback theme templates in case of network unavailability
 
@@ -60,7 +106,7 @@ export const aiThemeService = {
      * Generates a new theme using Groq LLM API
      */
     async generateTheme(options: GenerateThemeOptions): Promise<Theme> {
-        const { topic, vibe = 'casual', wordCount = 18, apiKey } = options;
+        const { topic, vibe = 'casual', wordCount = 18, apiKey, signal } = options;
         const key = apiKey?.trim() || DEFAULT_GROQ_KEY;
 
         const vibeInstructions: Record<string, string> = {
@@ -107,11 +153,15 @@ Reglas obligatorias:
 
         // Sin key no tiene sentido llamar a la API: se salta directo al fallback offline
         const modelsToTry = key ? ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'] : [];
-        let lastError: any = key
-            ? null
-            : new Error('Falta la API key de Groq. El build se generó sin EXPO_PUBLIC_GROQ_API_KEY.');
+        let message = 'Este build no incluye la clave de la IA.';
 
         for (const model of modelsToTry) {
+            // Sin limite de tiempo, una red a medias dejaba la pantalla cargando para siempre.
+            const controller = new AbortController();
+            const cancel = () => controller.abort();
+            const timeout = setTimeout(cancel, REQUEST_TIMEOUT_MS);
+            signal?.addEventListener('abort', cancel);
+
             try {
                 const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
                     method: 'POST',
@@ -128,96 +178,40 @@ Reglas obligatorias:
                         response_format: { type: 'json_object' },
                         temperature: 0.7,
                     }),
+                    signal: controller.signal,
                 });
 
                 if (!response.ok) {
-                    const errorText = await response.text();
-                    console.warn(`Groq model ${model} failed (${response.status}):`, errorText);
-                    if (response.status === 401 || response.status === 403) {
-                        // Credencial inválida: reintentar con otro modelo da exactamente lo mismo
-                        lastError = new Error(`API key de Groq inválida o sin permisos (${response.status}).`);
-                        break;
-                    }
-                    lastError = new Error(`Error API (${response.status}): ${errorText}`);
+                    console.warn(`Groq ${model} respondio ${response.status}`);
+                    message = messageForStatus(response.status);
+                    // Credencial inválida: reintentar con otro modelo da exactamente lo mismo
+                    if (response.status === 401 || response.status === 403) break;
                     continue;
                 }
 
-                const jsonResponse = await response.json();
-                const content = jsonResponse.choices?.[0]?.message?.content;
-                if (!content) {
-                    continue;
-                }
-
-                // Clean potential markdown quotes
-                let cleanedJson = content.trim();
-                if (cleanedJson.startsWith('```')) {
-                    cleanedJson = cleanedJson.replace(/^```(json)?\n?/, '').replace(/\n?```$/, '');
-                }
-
-                const parsed = JSON.parse(cleanedJson);
-
-                // Sanitize and validate
-                const words: WordEntry[] = (parsed.words || []).map((w: any) => ({
-                    word: String(w.word || '').trim(),
-                    hint: String(w.hint || '').trim(),
-                    undercoverPair: w.undercoverPair ? String(w.undercoverPair).trim() : undefined,
-                })).filter((w: WordEntry) => w.word.length > 0);
-
-                if (words.length < 5) {
-                    throw new Error('La IA generó menos de 5 palabras válidas.');
-                }
-
-                const finalTheme: Theme = {
-                    id: `ia_${Date.now()}_${(parsed.id || topic).toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-                    name: parsed.name || topic,
-                    icon: parsed.icon || '✨',
-                    color: parsed.color?.startsWith('#') ? parsed.color : '#8E44AD',
-                    words,
-                    isAiGenerated: true,
-                    createdAt: Date.now(),
-                    description: `Generado por IA sobre "${topic}"`,
-                };
-
-                // Automatically save to local persistent storage
-                await storageService.saveCustomTheme(finalTheme);
-
-                return finalTheme;
-            } catch (err: any) {
-                console.error(`Error attempting model ${model}:`, err);
-                lastError = err;
+                const content = (await response.json()).choices?.[0]?.message?.content;
+                const json = String(content ?? '').trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
+                return toTheme(JSON.parse(json), topic);
+            } catch (error) {
+                if (signal?.aborted) throw error;
+                console.warn(`Groq ${model} fallo:`, error);
+                if (error instanceof AIThemeError) message = error.message;
+                else if (error instanceof SyntaxError) message = 'La IA respondió algo que no se pudo leer. Inténtalo otra vez.';
+                else if (controller.signal.aborted) message = 'La IA tardó demasiado en responder. Inténtalo otra vez.';
+                else message = 'No hay conexión con la IA. Revisa tu internet e inténtalo otra vez.';
+            } finally {
+                clearTimeout(timeout);
+                signal?.removeEventListener('abort', cancel);
             }
         }
 
-        // If network/API failed, check if we have a match in offline templates
-        const normalized = topic.toLowerCase();
-        for (const [key, template] of Object.entries(OFFLINE_THEME_TEMPLATES)) {
-            if (normalized.includes(key) || key.includes(normalized)) {
-                return template;
-            }
-        }
+        // Sin IA, un tema que coincida con las plantillas incluidas se puede jugar igual
+        const normalized = normalizeText(topic);
+        const offline = Object.values(OFFLINE_THEME_TEMPLATES).find(
+            template => normalized.length >= 4 && normalizeText(template.name).includes(normalized)
+        );
+        if (offline) return offline;
 
-        // Generate synthetic smart fallback theme if all else fails
-        const fallbackTheme: Theme = {
-            id: `ia_custom_${Date.now()}`,
-            name: topic.charAt(0).toUpperCase() + topic.slice(1),
-            icon: '🎲',
-            color: '#6C5CE7',
-            isAiGenerated: true,
-            createdAt: Date.now(),
-            description: `Tema creado sobre "${topic}"`,
-            words: [
-                { word: `${topic} 1`, hint: 'Clásico' },
-                { word: `${topic} 2`, hint: 'Popular' },
-                { word: `${topic} 3`, hint: 'Famoso' },
-                { word: `${topic} 4`, hint: 'Secreto' },
-                { word: `${topic} 5`, hint: 'Legendario' },
-            ],
-        };
-
-        if (lastError) {
-            throw new Error(`No se pudo conectar con la IA de Groq. ${lastError.message || ''}`);
-        }
-
-        return fallbackTheme;
+        throw new AIThemeError(message);
     },
 };

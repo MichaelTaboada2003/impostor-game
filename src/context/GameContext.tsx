@@ -1,7 +1,19 @@
-import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
+import { Alert } from 'react-native';
 import { Player, GameConfig, GameState, Theme, PlayerGroup, GameMode } from '../types/game';
-import { getRandomWordEntry, themes as defaultThemes } from '../data/themes';
-import { storageService } from '../services/storageService';
+import { themes as defaultThemes } from '../data/themes';
+import { pickUndercoverWord } from '../data/undercover';
+import { storageService, UsedWords } from '../services/storageService';
+
+export const MIN_PLAYERS = 3;
+export const MAX_PLAYERS = 16;
+
+// Tiempo consumido del debate en curso. Vive fuera de la pantalla para que ir a
+// votar y volver no regale el tiempo completo otra vez.
+export interface DebateClock {
+    elapsedMs: number;
+    extraMs: number;
+}
 
 interface GameContextType {
     gameState: GameState;
@@ -18,9 +30,7 @@ interface GameContextType {
     setPlayerNamesList: (names: string[]) => void;
     selectTheme: (themeIdOrTheme: string | Theme, overrideCustomThemes?: Theme[]) => void;
     replayCurrentTheme: () => void;
-    markPlayerAsSeen: (playerId: number) => void;
     nextPlayer: () => void;
-    previousPlayer: () => void;
     setPhase: (phase: GameState['phase']) => void;
     resetGame: () => void;
     getCurrentPlayer: () => Player | null;
@@ -40,6 +50,7 @@ interface GameContextType {
         maxRounds: number;
     };
     continueToNextRound: () => void;
+    debateClock: React.MutableRefObject<DebateClock>;
 }
 
 // Con N jugadores los impostores nunca pueden ser mayoria: como maximo la mitad.
@@ -58,6 +69,11 @@ export const calculateMaxRounds = (numPlayers: number): number => {
     if (numPlayers === 5) return 3;
     return 4; // Máximo 4 rondas
 };
+
+export const defaultPlayerName = (index: number): string => `Jugador ${index + 1}`;
+export const isDefaultPlayerName = (name: string): boolean => /^Jugador \d+$/.test(name.trim());
+
+const TIMER_CHOICES = [0, 60, 120, 180, 300];
 
 const initialGameState: GameState = {
     config: {
@@ -104,50 +120,78 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setGameState(next);
     };
     const [playerNames, setPlayerNames] = useState<string[]>(
-        Array.from({ length: 4 }, (_, i) => `Jugador ${i + 1}`)
+        Array.from({ length: 4 }, (_, i) => defaultPlayerName(i))
     );
     const [customThemes, setCustomThemes] = useState<Theme[]>([]);
     const [savedGroups, setSavedGroups] = useState<PlayerGroup[]>([]);
 
-    // Cargar temas personalizados y grupos guardados al iniciar
+    const [isHydrated, setIsHydrated] = useState(false);
+    const usedWords = useRef<UsedWords>({});
+    const debateClock = useRef<DebateClock>({ elapsedMs: 0, extraMs: 0 });
+
+    // Cargar lo guardado al iniciar. Cada lectura es independiente: si una
+    // falla, las demas se aprovechan igual.
     useEffect(() => {
         const loadInitialData = async () => {
-            try {
-                const [loadedThemes, loadedGroups, recentNames] = await Promise.all([
-                    storageService.getCustomThemes(),
-                    storageService.getSavedGroups(),
-                    storageService.getRecentNames(),
-                ]);
-                if (Array.isArray(loadedThemes)) {
-                    setCustomThemes(loadedThemes);
-                }
-                if (Array.isArray(loadedGroups)) {
-                    setSavedGroups(loadedGroups);
-                }
-                if (recentNames && Array.isArray(recentNames) && recentNames.length >= 3) {
-                    const validNames = recentNames.map(n => String(n || ''));
-                    setPlayerNames(validNames);
-                    const count = Math.min(16, Math.max(3, validNames.length));
-                    applyGameState(prev => ({
-                        ...prev,
-                        config: {
-                            ...prev.config,
-                            numberOfPlayers: count,
-                            numberOfImpostors: clampImpostors(prev.config.numberOfImpostors, count),
-                        },
-                    }));
-                }
-            } catch (err) {
-                console.error('Error during GameContext loadInitialData:', err);
-            }
+            const [loadedThemes, loadedGroups, names, settings, used] = await Promise.allSettled([
+                storageService.getCustomThemes(),
+                storageService.getSavedGroups(),
+                storageService.getRecentNames(),
+                storageService.getSettings(),
+                storageService.getUsedWords(),
+            ]);
+            if (loadedThemes.status === 'fulfilled') setCustomThemes(loadedThemes.value);
+            if (loadedGroups.status === 'fulfilled') setSavedGroups(loadedGroups.value);
+            if (used.status === 'fulfilled') usedWords.current = used.value;
+
+            const savedNames = names.status === 'fulfilled' ? names.value.slice(0, MAX_PLAYERS) : [];
+            const saved = settings.status === 'fulfilled' ? settings.value : {};
+
+            const wanted = Number(saved.numberOfPlayers) || savedNames.length || 4;
+            const count = Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, wanted));
+            setPlayerNames(
+                Array.from(
+                    { length: Math.max(count, savedNames.length) },
+                    (_, i) => savedNames[i] ?? defaultPlayerName(i)
+                )
+            );
+            applyGameState(prev => ({
+                ...prev,
+                config: {
+                    ...prev.config,
+                    numberOfPlayers: count,
+                    numberOfImpostors: clampImpostors(Number(saved.numberOfImpostors) || 1, count),
+                    allowHints: typeof saved.allowHints === 'boolean' ? saved.allowHints : prev.config.allowHints,
+                    gameMode: saved.gameMode === 'undercover' ? 'undercover' : 'classic',
+                    roundTimerSeconds: TIMER_CHOICES.includes(saved.roundTimerSeconds as number)
+                        ? (saved.roundTimerSeconds as number)
+                        : prev.config.roundTimerSeconds,
+                },
+            }));
+            setIsHydrated(true);
         };
         loadInitialData();
     }, []);
 
-    const allThemes = Array.isArray(customThemes)
-        ? [...defaultThemes, ...customThemes]
-        : defaultThemes;
+    // Guardado agrupado: antes se escribia en disco con cada letra tecleada.
+    const { themeId: _themeId, ...settingsToSave } = gameState.config;
+    const settingsKey = JSON.stringify(settingsToSave);
+    useEffect(() => {
+        if (!isHydrated) return;
+        const id = setTimeout(() => {
+            storageService.saveRecentNames(playerNames);
+            storageService.saveSettings(JSON.parse(settingsKey));
+        }, 400);
+        return () => clearTimeout(id);
+    }, [isHydrated, playerNames, settingsKey]);
 
+    const allThemes = useMemo(() => [...defaultThemes, ...customThemes], [customThemes]);
+
+    const activeNames = (): string[] =>
+        Array.from(
+            { length: gameStateRef.current.config.numberOfPlayers },
+            (_, i) => playerNames[i]?.trim() || defaultPlayerName(i)
+        );
 
     const setNumberOfPlayers = (num: number) => {
         applyGameState(prev => ({
@@ -158,18 +202,13 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 numberOfImpostors: clampImpostors(prev.config.numberOfImpostors, num),
             },
         }));
-        setPlayerNames(prev => {
-            const newNames = [...prev];
-            if (num > prev.length) {
-                for (let i = prev.length; i < num; i++) {
-                    newNames.push(`Jugador ${i + 1}`);
-                }
-            } else if (num < prev.length) {
-                newNames.length = num;
-            }
-            storageService.saveRecentNames(newNames);
-            return newNames;
-        });
+        // Al bajar el numero no se recorta la lista: si se vuelve a subir, los
+        // nombres que ya estaban escritos siguen ahi.
+        setPlayerNames(prev =>
+            num > prev.length
+                ? Array.from({ length: num }, (_, i) => prev[i] ?? defaultPlayerName(i))
+                : prev
+        );
     };
 
     const setNumberOfImpostors = (num: number) => {
@@ -207,25 +246,46 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setPlayerNames(prev => {
             const newNames = [...prev];
             newNames[index] = name;
-            storageService.saveRecentNames(newNames);
             return newNames;
         });
     };
 
     const setPlayerNamesList = (names: string[]) => {
-        const validNames = names.filter(n => n.trim().length > 0);
-        if (validNames.length >= 3) {
-            setPlayerNames(validNames);
-            applyGameState(prev => ({
-                ...prev,
-                config: {
-                    ...prev.config,
-                    numberOfPlayers: validNames.length,
-                    numberOfImpostors: clampImpostors(prev.config.numberOfImpostors, validNames.length),
-                },
-            }));
-            storageService.saveRecentNames(validNames);
+        const validNames = names.map(n => n.trim()).filter(Boolean).slice(0, MAX_PLAYERS);
+        if (validNames.length < MIN_PLAYERS) return;
+
+        setPlayerNames(prev =>
+            [
+                ...validNames,
+                ...prev.filter(n => n.trim() && !validNames.includes(n.trim()) && !isDefaultPlayerName(n)),
+            ].slice(0, MAX_PLAYERS)
+        );
+        applyGameState(prev => ({
+            ...prev,
+            config: {
+                ...prev.config,
+                numberOfPlayers: validNames.length,
+                numberOfImpostors: clampImpostors(prev.config.numberOfImpostors, validNames.length),
+            },
+        }));
+    };
+
+    // Sortea entre las palabras que aun no han salido en esa tematica. Cuando se
+    // agotan se empieza de nuevo, evitando solo la ultima.
+    const drawWord = (theme: Theme) => {
+        const used = usedWords.current[theme.id] || [];
+        let pool = theme.words.filter(w => !used.includes(w.word));
+        let history = used;
+        if (pool.length === 0) {
+            const last = used[used.length - 1];
+            pool = theme.words.filter(w => w.word !== last);
+            if (pool.length === 0) pool = theme.words;
+            history = [];
         }
+        const entry = pool[Math.floor(Math.random() * pool.length)];
+        usedWords.current = { ...usedWords.current, [theme.id]: [...history, entry.word] };
+        storageService.saveUsedWords(usedWords.current);
+        return entry;
     };
 
     const selectTheme = (themeIdOrTheme: string | Theme, overrideCustomThemes?: Theme[]) => {
@@ -246,7 +306,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             themeId = themeObj.id;
         }
 
-        const entry = getRandomWordEntry(themeObj);
+        const entry = drawWord(themeObj);
 
         // Se lee de la ref y no del estado del render: selectTheme se llama a
         // menudo justo despues de ajustar la configuracion.
@@ -268,7 +328,8 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const impostorIndices = new Set(shuffledIndices.slice(0, numberOfImpostors));
 
         // En modo undercover, la palabra del impostor es una palabra parecida
-        const undercoverWord = entry.undercoverPair || (entry.hint ? `${entry.hint} (${entry.word})` : `${entry.word} Alternativo`);
+        const undercoverWord = pickUndercoverWord(themeObj, entry);
+        const names = activeNames();
 
         const players: Player[] = Array.from({ length: numberOfPlayers }, (_, i) => {
             const isImpostor = impostorIndices.has(i);
@@ -279,16 +340,16 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
             return {
                 id: i,
-                name: playerNames[i] || `Jugador ${i + 1}`,
+                name: names[i],
                 isImpostor,
                 word: playerWord,
                 hint: entry.hint,
-                hasSeenWord: false,
                 votesReceived: 0,
             };
         });
 
         const maxRounds = calculateMaxRounds(numberOfPlayers);
+        debateClock.current = { elapsedMs: 0, extraMs: 0 };
 
         applyGameState(prev => ({
             ...prev,
@@ -316,15 +377,6 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         }
     };
 
-    const markPlayerAsSeen = (playerId: number) => {
-        applyGameState(prev => ({
-            ...prev,
-            players: prev.players.map(p =>
-                p.id === playerId ? { ...p, hasSeenWord: true } : p
-            ),
-        }));
-    };
-
     const nextPlayer = () => {
         applyGameState(prev => {
             const nextIndex = prev.currentPlayerIndex + 1;
@@ -333,13 +385,6 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             }
             return { ...prev, currentPlayerIndex: nextIndex };
         });
-    };
-
-    const previousPlayer = () => {
-        applyGameState(prev => ({
-            ...prev,
-            currentPlayerIndex: Math.max(0, prev.currentPlayerIndex - 1),
-        }));
     };
 
     const setPhase = (phase: GameState['phase']) => {
@@ -367,37 +412,48 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     // Temas Personalizados / IA
     const addCustomTheme = async (theme: Theme) => {
-        const updated = await storageService.saveCustomTheme(theme);
+        let updated: Theme[];
+        try {
+            updated = await storageService.saveCustomTheme(theme);
+        } catch (error) {
+            // Sin espacio o sin permiso de escritura: la tematica se puede jugar
+            // igual, solo que no sobrevivira al cerrar la app.
+            console.warn('No se pudo guardar la tematica:', error);
+            updated = [theme, ...customThemes.filter(t => t.id !== theme.id)];
+        }
         setCustomThemes(updated);
         return updated;
     };
 
+    const warnStorage = (error: unknown) => {
+        console.warn('Fallo de almacenamiento:', error);
+        Alert.alert('No se pudo guardar', 'El teléfono no permitió guardar el cambio. Inténtalo otra vez.');
+    };
 
     const deleteCustomTheme = async (themeId: string) => {
-        const updated = await storageService.deleteCustomTheme(themeId);
-        setCustomThemes(updated);
+        try {
+            setCustomThemes(await storageService.deleteCustomTheme(themeId));
+            const { [themeId]: _removed, ...remaining } = usedWords.current;
+            usedWords.current = remaining;
+            storageService.saveUsedWords(remaining);
+        } catch (error) {
+            warnStorage(error);
+        }
     };
 
     // Grupos de Jugadores
-    const saveCurrentGroup = async (name: string) => {
-        const currentActiveNames = playerNames.slice(0, gameState.config.numberOfPlayers);
-        const updated = await storageService.saveGroup(name, currentActiveNames);
-        setSavedGroups(updated);
+    const changeGroups = async (operation: Promise<PlayerGroup[]>) => {
+        try {
+            setSavedGroups(await operation);
+        } catch (error) {
+            warnStorage(error);
+        }
     };
 
-    const loadGroup = (group: PlayerGroup) => {
-        setPlayerNamesList(group.players);
-    };
-
-    const updateGroup = async (group: PlayerGroup) => {
-        const updated = await storageService.updateGroup(group);
-        setSavedGroups(updated);
-    };
-
-    const deleteGroup = async (groupId: string) => {
-        const updated = await storageService.deleteGroup(groupId);
-        setSavedGroups(updated);
-    };
+    const saveCurrentGroup = (name: string) => changeGroups(storageService.saveGroup(name, activeNames()));
+    const updateGroup = (group: PlayerGroup) => changeGroups(storageService.updateGroup(group));
+    const deleteGroup = (groupId: string) => changeGroups(storageService.deleteGroup(groupId));
+    const loadGroup = (group: PlayerGroup) => setPlayerNamesList(group.players);
 
     // Votación y Juicio
     const submitVote = (voterId: number, targetId: number) => {
@@ -502,12 +558,9 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             }
         }
 
-        applyGameState(prev => ({
-            ...prev,
-            ejectedPlayerId: finalEjectedId,
-            winner,
-            phase: isGameOver ? 'results' : prev.phase,
-        }));
+        // La fase no cambia aqui: pasar ya a 'results' desmontaba la votacion y el
+        // veredicto de la ronda final nunca llegaba a verse.
+        applyGameState(prev => ({ ...prev, ejectedPlayerId: finalEjectedId, winner }));
 
         return {
             ejectedPlayer,
@@ -519,6 +572,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     const continueToNextRound = () => {
+        debateClock.current = { elapsedMs: 0, extraMs: 0 };
         applyGameState(prev => ({
             ...prev,
             currentRound: prev.currentRound + 1,
@@ -553,9 +607,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 setPlayerNamesList,
                 selectTheme,
                 replayCurrentTheme,
-                markPlayerAsSeen,
                 nextPlayer,
-                previousPlayer,
                 setPhase,
                 resetGame,
                 getCurrentPlayer,
@@ -568,6 +620,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 submitVote,
                 calculateVotingResults,
                 continueToNextRound,
+                debateClock,
             }}
         >
 

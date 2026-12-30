@@ -12,6 +12,10 @@ import { PlayingScreen } from './src/screens/PlayingScreen';
 import { VotingScreen } from './src/screens/VotingScreen';
 import { ResultsScreen } from './src/screens/ResultsScreen';
 import { colors } from './src/styles/colors';
+import { useKeepAwakeWhile } from './src/hooks/device';
+import type { GameState } from './src/types/game';
+
+const IN_GAME_PHASES: GameState['phase'][] = ['role-distribution', 'playing', 'voting'];
 
 // Safe Error Boundary to prevent crashes
 interface ErrorBoundaryProps {
@@ -60,6 +64,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
 const GameNavigator: React.FC = () => {
   const { gameState, setPhase } = useGame();
+  useKeepAwakeWhile(IN_GAME_PHASES.includes(gameState.phase));
 
   const handleSetupNext = () => {
     setPhase('player-names');
@@ -167,14 +172,24 @@ const GameNavigator: React.FC = () => {
 // "no se pudo comprobar": en ambos casos la app arranca normal con el bundle actual.
 type UpdateStatus = 'idle' | 'downloading' | 'reloading';
 
+// Con mala conexion la descarga puede no terminar nunca. Pasado este tiempo se
+// libera la pantalla y la actualizacion queda para el siguiente arranque.
+const UPDATE_PATIENCE_MS = 15000;
+
 // Busca y aplica actualizaciones OTA al arrancar. Sin esto expo-updates descarga
 // el bundle en segundo plano pero solo lo aplica en el ARRANQUE SIGUIENTE, asi que
 // los cambios tardaban dos aperturas en verse.
-function useOtaUpdate(): UpdateStatus {
+//
+// Solo reinicia mientras se sigue en la pantalla inicial: si el grupo ya empezo a
+// jugar, la version nueva espera al proximo arranque en vez de borrar la partida.
+function useOtaUpdate(isIdle: boolean): UpdateStatus {
   const [status, setStatus] = React.useState<UpdateStatus>('idle');
+  const isIdleRef = React.useRef(isIdle);
+  isIdleRef.current = isIdle;
 
   React.useEffect(() => {
     let cancelled = false;
+    let patience: ReturnType<typeof setTimeout> | undefined;
 
     // En dev, en Expo Go o en un dev client no hay updates que buscar y
     // checkForUpdateAsync lanza excepcion, asi que ni se intenta.
@@ -185,20 +200,30 @@ function useOtaUpdate(): UpdateStatus {
         const result = await Updates.checkForUpdateAsync();
         if (cancelled || !result.isAvailable) return;
 
-        setStatus('downloading');
+        let gaveUp = false;
+        if (isIdleRef.current) {
+          setStatus('downloading');
+          patience = setTimeout(() => {
+            gaveUp = true;
+            setStatus('idle');
+          }, UPDATE_PATIENCE_MS);
+        }
         await Updates.fetchUpdateAsync();
-        if (cancelled) return;
+        clearTimeout(patience);
+        if (cancelled || gaveUp || !isIdleRef.current) return;
 
         setStatus('reloading');
         await Updates.reloadAsync();
       } catch {
         // Sin conexion o servidor de updates caido: se sigue con el bundle actual.
+        clearTimeout(patience);
         if (!cancelled) setStatus('idle');
       }
     })();
 
     return () => {
       cancelled = true;
+      clearTimeout(patience);
     };
   }, []);
 
@@ -207,14 +232,16 @@ function useOtaUpdate(): UpdateStatus {
 
 // Aviso visible durante la descarga para que el reinicio no tome por sorpresa.
 // No se monta en el arranque normal, solo cuando ya se confirmo que hay update.
-const UpdateOverlay: React.FC<{ status: UpdateStatus }> = ({ status }) => {
+const UpdateOverlay: React.FC = () => {
+  const { gameState } = useGame();
+  const status = useOtaUpdate(gameState.phase === 'setup');
   if (status === 'idle') return null;
 
   return (
     <View style={styles.updateOverlay}>
-      <ActivityIndicator size="large" color="#7952FF" />
+      <ActivityIndicator size="large" color={colors.primary} />
       <Text style={styles.updateTitle}>
-        {status === 'downloading' ? 'Descargando actualizacion' : 'Aplicando actualizacion'}
+        {status === 'downloading' ? 'Descargando actualización' : 'Aplicando actualización'}
       </Text>
       <Text style={styles.updateSubtitle}>Esto toma solo unos segundos</Text>
     </View>
@@ -222,8 +249,6 @@ const UpdateOverlay: React.FC<{ status: UpdateStatus }> = ({ status }) => {
 };
 
 export default function App() {
-  const updateStatus = useOtaUpdate();
-
   return (
     <ErrorBoundary>
       <SafeAreaProvider>
@@ -231,7 +256,7 @@ export default function App() {
           <SafeAreaView style={styles.container}>
             <StatusBar style="light" />
             <GameNavigator />
-            <UpdateOverlay status={updateStatus} />
+            <UpdateOverlay />
           </SafeAreaView>
         </GameProvider>
       </SafeAreaProvider>
@@ -242,11 +267,11 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0a0a1a',
+    backgroundColor: colors.bgDeep,
   },
   errorContainer: {
     flex: 1,
-    backgroundColor: '#0a0a1a',
+    backgroundColor: colors.bgDeep,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,

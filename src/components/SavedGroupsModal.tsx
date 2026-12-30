@@ -13,7 +13,7 @@ import {
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from './icons';
 import { PlayerGroup } from '../types/game';
 import { colors, gradients } from '../styles/colors';
 
@@ -230,7 +230,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                     onPress={handleSyncCurrentToEdit}
                                     activeOpacity={0.8}
                                 >
-                                    <Feather name="refresh-cw" size={14} color={colors.cyan} style={{ marginRight: 6 }} />
+                                    <Ionicons name="refresh" size={14} color={colors.cyan} style={{ marginRight: 6 }} />
                                     <Text style={styles.syncBtnText}>
                                         Reemplazar con los nombres actuales de la partida
                                     </Text>
@@ -389,7 +389,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                             style={styles.saveCurrentGradient}
                                         >
                                             <View style={styles.saveIconBox}>
-                                                <Feather name="bookmark" size={18} color={colors.primaryLight} />
+                                                <Ionicons name="bookmark-outline" size={18} color={colors.primaryLight} />
                                             </View>
                                             <View style={{ flex: 1 }}>
                                                 <Text style={styles.saveCurrentTitle}>Guardar grupo actual como plantilla</Text>

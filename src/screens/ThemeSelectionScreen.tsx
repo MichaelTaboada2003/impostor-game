@@ -12,11 +12,12 @@ import {
     Modal,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { AIThemeModal } from '../components/AIThemeModal';
 import { Theme } from '../types/game';
 import { colors, gradients } from '../styles/colors';
+import { useAndroidBack } from '../hooks/device';
 
 const { width } = Dimensions.get('window');
 // El ancho de tarjeta se deriva del padding y el gap reales del grid: dos
@@ -60,6 +61,8 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [showAIModal, setShowAIModal] = useState<boolean>(false);
     const [deletingTheme, setDeletingTheme] = useState<{ id: string; name: string } | null>(null);
+
+    useAndroidBack(onBack);
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const headerAnim = useRef(new Animated.Value(-15)).current;
@@ -114,6 +117,10 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
         onNext();
     };
 
+    const handleThemeSaved = async (newTheme: Theme) => {
+        await addCustomTheme(newTheme);
+        setSelectedThemeId(newTheme.id);
+    };
 
     const handleConfirmDelete = () => {
         if (!deletingTheme) return;
@@ -411,6 +418,7 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                 visible={showAIModal}
                 onClose={() => setShowAIModal(false)}
                 onThemeCreatedAndSelect={handleThemeCreatedByAI}
+                onThemeSaved={handleThemeSaved}
             />
 
             {/* Delete Theme Confirmation Modal */}
