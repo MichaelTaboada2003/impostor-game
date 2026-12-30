@@ -18,6 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from './icons';
 import { aiThemeService } from '../services/aiThemeService';
 import { Theme } from '../types/game';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, gradients } from '../styles/colors';
 
 
@@ -30,7 +31,7 @@ interface AIThemeModalProps {
 }
 
 const LOADING_MESSAGES = [
-    'Sintonizando red neuronal Groq...',
+    'Pensando en tu tema...',
     'Generando conceptos y palabras en secreto...',
     'Diseñando pistas sutiles de infiltración...',
     'Calibrando parejas para modo Undercover...',
@@ -43,6 +44,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
     onThemeCreatedAndSelect,
     onThemeSaved,
 }) => {
+    const insets = useSafeAreaInsets();
     const [topic, setTopic] = useState('');
     const [vibe, setVibe] = useState<'casual' | 'experto' | 'picante' | 'familiar'>('casual');
     const [wordCount, setWordCount] = useState(18);
@@ -184,9 +186,6 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                 <View style={{ flex: 1 }}>
                                     <View style={styles.aiTitleBadgeRow}>
                                         <Text style={styles.modalTitle}>Generador IA</Text>
-                                        <View style={styles.proTag}>
-                                            <Text style={styles.proTagText}>GROQ LLM</Text>
-                                        </View>
                                     </View>
                                     <Text style={styles.modalSubtitle}>
                                         Crea palabras y pistas secretas sin revelar su contenido
@@ -194,7 +193,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                 </View>
                             </View>
 
-                            <TouchableOpacity style={styles.closeBtn} onPress={handleClose} activeOpacity={0.7}>
+                            <TouchableOpacity accessibilityRole="button" style={styles.closeBtn} onPress={handleClose} activeOpacity={0.7} hitSlop={8} accessibilityLabel="Cerrar">
                                 <Ionicons name="close" size={20} color={colors.textSecondary} />
                             </TouchableOpacity>
                         </View>
@@ -224,7 +223,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                                 onSubmitEditing={() => handleGenerate()}
                                             />
                                             {topic.length > 0 && (
-                                                <TouchableOpacity onPress={() => setTopic('')} style={styles.clearInputBtn}>
+                                                <TouchableOpacity accessibilityRole="button" onPress={() => setTopic('')} hitSlop={12} accessibilityLabel="Borrar tema" style={styles.clearInputBtn}>
                                                     <Ionicons name="close-circle" size={18} color={colors.textMuted} />
                                                 </TouchableOpacity>
                                             )}
@@ -245,12 +244,13 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                                 const isActive = vibe === item.key;
                                                 return (
                                                     <TouchableOpacity
+                                                        accessibilityRole="button"
                                                         key={item.key}
                                                         style={[
                                                             styles.vibePill,
                                                             isActive && styles.vibePillActive,
                                                         ]}
-                                                        onPress={() => setVibe(item.key as any)}
+                                                        onPress={() => setVibe(item.key as any)} accessibilityState={{ selected: isActive }}
                                                         activeOpacity={0.75}
                                                     >
                                                         <Ionicons
@@ -281,12 +281,13 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                                 const isActive = wordCount === cnt;
                                                 return (
                                                     <TouchableOpacity
+                                                        accessibilityRole="button"
                                                         key={cnt}
                                                         style={[
                                                             styles.countPill,
                                                             isActive && styles.countPillActive,
                                                         ]}
-                                                        onPress={() => setWordCount(cnt)}
+                                                        onPress={() => setWordCount(cnt)} accessibilityState={{ selected: isActive }}
                                                         activeOpacity={0.75}
                                                     >
                                                         <Text
@@ -336,7 +337,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                         {LOADING_MESSAGES[loadingMsgIndex]}
                                     </Text>
                                     <Text style={styles.loadingSubtext}>
-                                        Generando palabras protegidas con Groq
+                                        Suele tardar unos segundos
                                     </Text>
                                 </View>
                             )}
@@ -360,10 +361,10 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                                 <View style={styles.previewMetaRow}>
                                                     <View style={styles.wordsCountTag}>
                                                         <Text style={styles.wordsCountTagText}>
-                                                            {generatedTheme.words.length} palabras generadas
+                                                            {generatedTheme.words.length} palabras
                                                         </Text>
                                                     </View>
-                                                    <Text style={styles.readyBadge}>✓ Lista para jugar</Text>
+                                                    <Text style={styles.readyBadge}>Lista para jugar</Text>
                                                 </View>
                                             </View>
                                         </LinearGradient>
@@ -380,7 +381,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                             </View>
                                             <Text style={styles.secretShieldTitle}>CONTENIDO OCULTO</Text>
                                             <Text style={styles.secretShieldDescription}>
-                                                Las palabras y pistas generadas se mantienen en secreto para que nadie tenga ventaja previa y todos los jugadores compitan en igualdad de condiciones.
+                                                Nadie ve las palabras antes de jugar, así todos empiezan igual. Si cierras, la temática queda guardada en Mis Temas IA.
                                             </Text>
                                         </LinearGradient>
                                     </View>
@@ -389,9 +390,10 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                         </ScrollView>
 
                         {/* Footer Action Button */}
-                        <View style={styles.modalFooter}>
+                        <View style={[styles.modalFooter, { paddingBottom: 16 + insets.bottom }]}>
                             {!generatedTheme ? (
                                 <TouchableOpacity
+                                    accessibilityRole="button"
                                     style={[
                                         styles.generateButton,
                                         (!topic.trim() && !isLoading) && styles.generateButtonDisabled,
@@ -419,6 +421,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                             ) : (
                                 <View style={styles.actionButtonsRow}>
                                     <TouchableOpacity
+                                        accessibilityRole="button"
                                         style={styles.secondaryRegenBtn}
                                     disabled={isLoading}
                                         onPress={() => handleGenerate()}
@@ -429,6 +432,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
+                                        accessibilityRole="button"
                                         style={styles.primaryPlayBtn}
                                     disabled={isLoading}
                                         onPress={handleUseTheme}
@@ -441,7 +445,7 @@ export const AIThemeModal: React.FC<AIThemeModalProps> = ({
                                             style={styles.primaryPlayGradient}
                                         >
                                             <Ionicons name="play" size={18} color="#07080C" style={{ marginRight: 6 }} />
-                                            <Text style={styles.primaryPlayText}>¡Jugar con este Tema!</Text>
+                                            <Text style={styles.primaryPlayText}>Jugar ahora</Text>
                                         </LinearGradient>
                                     </TouchableOpacity>
                                 </View>
@@ -516,29 +520,15 @@ const styles = StyleSheet.create({
         color: colors.textPrimary,
         letterSpacing: 0.3,
     },
-    proTag: {
-        backgroundColor: 'rgba(121, 82, 255, 0.25)',
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: colors.primaryLight,
-    },
-    proTagText: {
-        fontSize: 9,
-        fontWeight: '900',
-        color: colors.primaryLight,
-        letterSpacing: 0.5,
-    },
     modalSubtitle: {
         fontSize: 12,
         color: colors.textMuted,
         marginTop: 2,
     },
     closeBtn: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
         backgroundColor: colors.bgGlassHover,
         justifyContent: 'center',
         alignItems: 'center',
@@ -587,27 +577,6 @@ const styles = StyleSheet.create({
         textTransform: 'uppercase',
         letterSpacing: 0.8,
     },
-    chipsSection: {
-        marginBottom: 20,
-    },
-    chipsGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-    },
-    chipButton: {
-        backgroundColor: colors.bgGlass,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
-    },
-    chipText: {
-        color: colors.textSecondary,
-        fontSize: 13,
-        fontWeight: '600',
-    },
     vibeSection: {
         marginBottom: 20,
     },
@@ -629,7 +598,7 @@ const styles = StyleSheet.create({
         borderColor: colors.primary,
     },
     vibePillText: {
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: '600',
         color: colors.textMuted,
     },
@@ -745,12 +714,12 @@ const styles = StyleSheet.create({
         borderRadius: 6,
     },
     wordsCountTagText: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.cyan,
         fontWeight: '700',
     },
     readyBadge: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.success,
         fontWeight: '700',
     },

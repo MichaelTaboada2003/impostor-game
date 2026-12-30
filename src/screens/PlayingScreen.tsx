@@ -5,8 +5,6 @@ import {
     StyleSheet,
     TouchableOpacity,
     Animated,
-    Dimensions,
-    Modal,
     ScrollView,
     Vibration,
 } from 'react-native';
@@ -15,28 +13,30 @@ import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { WhoStartsModal } from '../components/WhoStartsModal';
 import { DebateTimer } from '../components/DebateTimer';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { colors, gradients } from '../styles/colors';
 import { useAndroidBack } from '../hooks/device';
 
-const { width } = Dimensions.get('window');
-
 interface PlayingScreenProps {
     onStartVoting: () => void;
+    onReveal: () => void;
     onNewGame: () => void;
 }
 
 export const PlayingScreen: React.FC<PlayingScreenProps> = ({
     onStartVoting,
+    onReveal,
     onNewGame,
 }) => {
     const { gameState, resetGame, allThemes, debateClock } = useGame();
-    const [showQuickReveal, setShowQuickReveal] = useState(false);
+    const [showRevealModal, setShowRevealModal] = useState(false);
     const [showWhoStarts, setShowWhoStarts] = useState(false);
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
 
     const currentTheme = allThemes.find(t => t.id === gameState.config.themeId);
-    const impostors = gameState.players.filter(p => p.isImpostor);
+    const impostorCount = gameState.players.filter(p => p.isImpostor).length;
+    const isUndercover = gameState.config.gameMode === 'undercover';
 
     useEffect(() => {
         Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
@@ -57,51 +57,24 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                 style={StyleSheet.absoluteFillObject}
             />
 
-            <Modal
-                transparent
+            <ConfirmModal
                 visible={showExitModal}
-                animationType="fade"
-                onRequestClose={() => setShowExitModal(false)}
-            >
-                <View style={styles.modalOverlay}>
-                    <View style={styles.modalContent}>
-                        <LinearGradient
-                            colors={gradients.sheetGlass}
-                            style={styles.modalGradient}
-                        >
-                            <View style={styles.modalIconCircle}>
-                                <Ionicons name="exit-outline" size={32} color={colors.impostor} />
-                            </View>
-
-                            <Text style={styles.modalTitle}>¿Terminar la partida?</Text>
-                            <Text style={styles.modalSubtitle}>
-                                Se cancelará la partida actual y volverás a la pantalla principal.
-                            </Text>
-
-                            <TouchableOpacity
-                                style={styles.modalDangerBtn}
-                                onPress={handleNewGame}
-                                activeOpacity={0.85}
-                            >
-                                <LinearGradient
-                                    colors={['#FF2A55', '#D6133C']}
-                                    style={styles.modalDangerGradient}
-                                >
-                                    <Ionicons name="refresh-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-                                    <Text style={styles.modalDangerText}>Salir y Reiniciar</Text>
-                                </LinearGradient>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.modalCancelBtn}
-                                onPress={() => setShowExitModal(false)}
-                            >
-                                <Text style={styles.modalCancelText}>Continuar Jugando</Text>
-                            </TouchableOpacity>
-                        </LinearGradient>
-                    </View>
-                </View>
-            </Modal>
+                icon="exit-outline"
+                title="¿Salir de la partida?"
+                message="La partida actual se pierde. Los nombres y ajustes se conservan."
+                actions={[{ label: 'Salir al inicio', tone: 'danger', icon: 'home-outline', onPress: handleNewGame }]}
+                cancelLabel="Seguir jugando"
+                onCancel={() => setShowExitModal(false)}
+            />
+            <ConfirmModal
+                visible={showRevealModal}
+                icon="eye-outline"
+                title="¿Revelar sin votar?"
+                message="Todos verán la palabra secreta y quién era el impostor. La partida termina aquí."
+                actions={[{ label: 'Revelar y terminar', tone: 'danger', icon: 'eye-outline', onPress: onReveal }]}
+                cancelLabel="Seguir debatiendo"
+                onCancel={() => setShowRevealModal(false)}
+            />
 
             <ScrollView
                 style={styles.scrollView}
@@ -112,6 +85,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                     {/* Top Exit Navigation Bar */}
                     <View style={styles.topNavBar}>
                         <TouchableOpacity
+                            accessibilityRole="button"
                             style={styles.topExitBtn}
                             onPress={() => {
                                 Vibration.vibrate(15);
@@ -121,7 +95,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                         >
                             <Ionicons name="close" size={16} color={colors.textSecondary} />
-                            <Text style={styles.topExitBtnText}>Salir de Partida</Text>
+                            <Text style={styles.topExitBtnText}>Salir</Text>
                         </TouchableOpacity>
                     </View>
 
@@ -136,10 +110,12 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                             >
                                 <Text style={styles.themeEmojiText}>{currentTheme?.icon || '🎭'}</Text>
                             </View>
-                            <View>
-                                <Text style={styles.themeTitleText}>{currentTheme?.name}</Text>
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.themeTitleText} numberOfLines={1}>
+                                    {currentTheme?.name}
+                                </Text>
                                 <Text style={styles.themeMetaText}>
-                                    {gameState.players.length} Jugadores · {impostors.length} Impostor(es)
+                                    {gameState.players.length} jugadores · {impostorCount} {impostorCount === 1 ? 'impostor' : 'impostores'}
                                 </Text>
                             </View>
                         </View>
@@ -151,7 +127,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                                 </Text>
                             </View>
 
-                            {gameState.config.gameMode === 'undercover' && (
+                            {isUndercover && (
                                 <View style={styles.undercoverBadge}>
                                     <Text style={styles.undercoverBadgeText}>UNDERCOVER</Text>
                                 </View>
@@ -163,6 +139,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
 
                     {/* Who Starts Roulette Button */}
                     <TouchableOpacity
+                        accessibilityRole="button"
                         style={styles.rouletteCard}
                         onPress={() => {
                             Vibration.vibrate(15);
@@ -207,50 +184,54 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                             <View style={styles.guidelineRow}>
                                 <View style={styles.dot} />
                                 <Text style={styles.guidelineText}>
-                                    El impostor no conoce la palabra secreta e intentará camuflarse.
+                                    {isUndercover
+                                        ? 'El infiltrado tiene una palabra parecida y no sabe que es distinta.'
+                                        : 'El impostor no conoce la palabra secreta e intentará camuflarse.'}
                                 </Text>
                             </View>
                             <View style={styles.guidelineRow}>
                                 <View style={styles.dot} />
                                 <Text style={styles.guidelineText}>
-                                    Al completar las pistas, pasen a la <Text style={{ fontWeight: '800', color: colors.impostorLight }}>Fase de Votación</Text>.
+                                    {gameState.maxRounds === 1
+                                        ? 'Solo hay una votación: si el impostor se salva, gana.'
+                                        : `Si el impostor sobrevive ${gameState.maxRounds} votaciones, gana.`}
                                 </Text>
                             </View>
                         </View>
                     </View>
-
-                    {/* Actions */}
-                    <View style={styles.actionsBox}>
-                        <TouchableOpacity
-                            style={styles.votingActionBtn}
-                            onPress={() => {
-                                Vibration.vibrate(25);
-                                onStartVoting();
-                            }}
-                            activeOpacity={0.85}
-                        >
-                            <LinearGradient
-                                colors={['#FF2A55', '#7952FF']}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 0 }}
-                                style={styles.votingActionGradient}
-                            >
-                                <MaterialCommunityIcons name="vote" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
-                                <Text style={styles.votingActionText}>Iniciar Votación</Text>
-                            </LinearGradient>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            style={styles.quickRevealLink}
-                            onPress={() => setShowQuickReveal(true)}
-                            activeOpacity={0.7}
-                        >
-                            <Ionicons name="eye-outline" size={15} color={colors.textMuted} style={{ marginRight: 6 }} />
-                            <Text style={styles.quickRevealLinkText}>Revelación Rápida Directa</Text>
-                        </TouchableOpacity>
-                    </View>
                 </Animated.View>
             </ScrollView>
+
+            <View style={styles.bottomBar}>
+                <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.votingActionBtn}
+                    onPress={() => {
+                        Vibration.vibrate(25);
+                        onStartVoting();
+                    }}
+                    activeOpacity={0.85}
+                >
+                    <LinearGradient
+                        colors={['#FF2A55', '#7952FF']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.votingActionGradient}
+                    >
+                        <MaterialCommunityIcons name="vote" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
+                        <Text style={styles.votingActionText}>Iniciar Votación</Text>
+                    </LinearGradient>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.quickRevealLink}
+                    onPress={() => setShowRevealModal(true)}
+                    activeOpacity={0.7}
+                >
+                    <Text style={styles.quickRevealLinkText}>Revelar sin votar</Text>
+                </TouchableOpacity>
+            </View>
 
             {/* Who Starts Roulette Modal */}
             <WhoStartsModal
@@ -258,72 +239,6 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({
                 players={gameState.players}
                 onClose={() => setShowWhoStarts(false)}
             />
-
-            {/* Quick Reveal Modal */}
-            <Modal
-                visible={showQuickReveal}
-                transparent
-                animationType="fade"
-                onRequestClose={() => setShowQuickReveal(false)}
-            >
-                <View style={styles.modalOverlay}>
-                    <View style={styles.modalContent}>
-                        <LinearGradient
-                            colors={gradients.sheetGlass}
-                            style={styles.modalGradient}
-                        >
-                            <Text style={styles.modalHeaderTitle}>REVELACIÓN DIRECTA</Text>
-
-                            <View style={styles.revealSection}>
-                                <Text style={styles.revealLabel}>Palabra Secreta:</Text>
-                                <View style={styles.wordBadge}>
-                                    <Text style={styles.revealWord}>{gameState.secretWord}</Text>
-                                </View>
-                            </View>
-
-                            <View style={styles.revealSection}>
-                                <Text style={styles.revealLabel}>
-                                    {impostors.length === 1 ? 'El Impostor era:' : 'Los Impostores eran:'}
-                                </Text>
-                                <View style={styles.impostorsList}>
-                                    {impostors.map(imp => (
-                                        <View key={imp.id} style={styles.impostorItem}>
-                                            <MaterialCommunityIcons name="incognito" size={18} color={colors.impostor} />
-                                            <Text style={styles.impostorName}>{imp.name}</Text>
-                                        </View>
-                                    ))}
-                                </View>
-                            </View>
-
-                            <View style={styles.modalButtons}>
-                                <TouchableOpacity
-                                    style={styles.modalCloseButton}
-                                    onPress={() => setShowQuickReveal(false)}
-                                >
-                                    <Text style={styles.modalCloseButtonText}>Cerrar</Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={styles.modalNewGameButton}
-                                    onPress={() => {
-                                        setShowQuickReveal(false);
-                                        handleNewGame();
-                                    }}
-                                >
-                                    <LinearGradient
-                                        colors={['#7952FF', '#9D7DFF']}
-                                        style={styles.modalNewGameButtonGradient}
-                                    >
-                                        <Text style={styles.modalNewGameButtonText}>
-                                            Nueva Partida
-                                        </Text>
-                                    </LinearGradient>
-                                </TouchableOpacity>
-                            </View>
-                        </LinearGradient>
-                    </View>
-                </View>
-            </Modal>
         </View>
     );
 };
@@ -338,8 +253,8 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         paddingHorizontal: 20,
-        paddingTop: 54,
-        paddingBottom: 40,
+        paddingTop: 12,
+        paddingBottom: 24,
     },
     content: {
         gap: 14,
@@ -355,6 +270,7 @@ const styles = StyleSheet.create({
         borderColor: colors.borderSubtle,
     },
     themeInfoLeft: {
+        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
@@ -379,8 +295,8 @@ const styles = StyleSheet.create({
         color: colors.textMuted,
     },
     headerBadgesRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
+        alignItems: 'flex-end',
+        marginLeft: 10,
         gap: 6,
     },
     roundBadge: {
@@ -392,7 +308,7 @@ const styles = StyleSheet.create({
         borderColor: colors.primaryLight,
     },
     roundBadgeText: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '900',
         color: colors.primaryLight,
         letterSpacing: 0.5,
@@ -406,7 +322,7 @@ const styles = StyleSheet.create({
         borderColor: colors.aiPink,
     },
     undercoverBadgeText: {
-        fontSize: 9,
+        fontSize: 11,
         fontWeight: '900',
         color: colors.aiPink,
         letterSpacing: 0.8,
@@ -438,7 +354,7 @@ const styles = StyleSheet.create({
         color: colors.textPrimary,
     },
     rouletteSubtitle: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textMuted,
     },
     guidelinesCard: {
@@ -480,9 +396,12 @@ const styles = StyleSheet.create({
         color: colors.textSecondary,
         lineHeight: 16,
     },
-    actionsBox: {
-        gap: 10,
-        marginTop: 6,
+    bottomBar: {
+        paddingHorizontal: 20,
+        paddingTop: 14,
+        paddingBottom: 4,
+        borderTopWidth: 1,
+        borderTopColor: colors.borderSubtle,
     },
     votingActionBtn: {
         borderRadius: 16,
@@ -501,6 +420,7 @@ const styles = StyleSheet.create({
         letterSpacing: 0.5,
     },
     quickRevealLink: {
+        minHeight: 44,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
@@ -510,106 +430,6 @@ const styles = StyleSheet.create({
         fontSize: 13,
         fontWeight: '700',
         color: colors.textMuted,
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.88)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 24,
-    },
-    modalContent: {
-        width: '100%',
-        maxWidth: 360,
-        borderRadius: 24,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    modalGradient: {
-        padding: 22,
-        alignItems: 'center',
-    },
-    modalHeaderTitle: {
-        fontSize: 12,
-        fontWeight: '900',
-        color: colors.textMuted,
-        letterSpacing: 2,
-        marginBottom: 16,
-    },
-    revealSection: {
-        alignItems: 'center',
-        marginBottom: 14,
-        width: '100%',
-    },
-    revealLabel: {
-        fontSize: 12,
-        color: colors.textMuted,
-        marginBottom: 6,
-    },
-    wordBadge: {
-        backgroundColor: colors.bgElevated,
-        paddingVertical: 12,
-        paddingHorizontal: 20,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.primary,
-        width: '100%',
-        alignItems: 'center',
-    },
-    revealWord: {
-        fontSize: 22,
-        fontWeight: '900',
-        color: colors.textPrimary,
-    },
-    impostorsList: {
-        gap: 6,
-        width: '100%',
-    },
-    impostorItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255, 42, 85, 0.15)',
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderRadius: 12,
-        gap: 8,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.3)',
-    },
-    impostorName: {
-        fontSize: 16,
-        fontWeight: '800',
-        color: colors.impostorLight,
-    },
-    modalButtons: {
-        width: '100%',
-        gap: 8,
-        marginTop: 10,
-    },
-    modalCloseButton: {
-        backgroundColor: colors.bgGlassHover,
-        paddingVertical: 12,
-        borderRadius: 12,
-        alignItems: 'center',
-    },
-    modalCloseButtonText: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: colors.textSecondary,
-    },
-    modalNewGameButton: {
-        borderRadius: 12,
-        overflow: 'hidden',
-    },
-    modalNewGameButtonGradient: {
-        alignItems: 'center',
-        paddingVertical: 14,
-    },
-    modalNewGameButtonText: {
-        fontSize: 15,
-        fontWeight: '800',
-        color: '#FFFFFF',
     },
     topNavBar: {
         flexDirection: 'row',
@@ -631,56 +451,6 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '700',
         color: colors.textSecondary,
-    },
-    modalIconCircle: {
-        width: 64,
-        height: 64,
-        borderRadius: 32,
-        backgroundColor: 'rgba(255, 42, 85, 0.15)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 14,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.3)',
-    },
-    modalTitle: {
-        fontSize: 20,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        marginBottom: 8,
-        textAlign: 'center',
-    },
-    modalSubtitle: {
-        fontSize: 13,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        lineHeight: 18,
-        marginBottom: 20,
-    },
-    modalDangerBtn: {
-        width: '100%',
-        borderRadius: 14,
-        overflow: 'hidden',
-        marginBottom: 12,
-    },
-    modalDangerGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 14,
-    },
-    modalDangerText: {
-        color: '#FFFFFF',
-        fontWeight: '900',
-        fontSize: 15,
-    },
-    modalCancelBtn: {
-        paddingVertical: 8,
-    },
-    modalCancelText: {
-        color: colors.textMuted,
-        fontWeight: '700',
-        fontSize: 13,
     },
 });
 

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
 import { Alert } from 'react-native';
-import { Player, GameConfig, GameState, Theme, PlayerGroup, GameMode } from '../types/game';
+import { Player, GameState, Theme, PlayerGroup, GameMode } from '../types/game';
 import { themes as defaultThemes } from '../data/themes';
 import { pickUndercoverWord } from '../data/undercover';
 import { storageService, UsedWords } from '../services/storageService';
@@ -185,7 +185,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         return () => clearTimeout(id);
     }, [isHydrated, playerNames, settingsKey]);
 
-    const allThemes = useMemo(() => [...defaultThemes, ...customThemes], [customThemes]);
+    const allThemes = useMemo(() => [...customThemes, ...defaultThemes], [customThemes]);
 
     const activeNames = (): string[] =>
         Array.from(

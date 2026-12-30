@@ -98,6 +98,10 @@ const GameNavigator: React.FC = () => {
     setPhase('voting');
   };
 
+  const handleReveal = () => {
+    setPhase('results');
+  };
+
   const handleVotingBackToDiscussion = () => {
     setPhase('playing');
   };
@@ -146,6 +150,7 @@ const GameNavigator: React.FC = () => {
       return (
         <PlayingScreen
           onStartVoting={handleStartVoting}
+          onReveal={handleReveal}
           onNewGame={handleNewGame}
         />
       );

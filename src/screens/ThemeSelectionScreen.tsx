@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import {
     View,
     Text,
@@ -6,26 +6,26 @@ import {
     TouchableOpacity,
     ScrollView,
     Animated,
-    Dimensions,
+    useWindowDimensions,
     TextInput,
     Vibration,
-    Modal,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { AIThemeModal } from '../components/AIThemeModal';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { normalizeText } from '../data/undercover';
 import { Theme } from '../types/game';
 import { colors, gradients } from '../styles/colors';
 import { useAndroidBack } from '../hooks/device';
 
-const { width } = Dimensions.get('window');
-// El ancho de tarjeta se deriva del padding y el gap reales del grid: dos
-// tarjetas mas un gap deben caber exactos en el ancho disponible, o flexWrap
-// baja la segunda y deja una sola por fila.
+// El ancho de tarjeta se deriva del padding y el gap reales del grid: las
+// tarjetas mas sus gaps deben caber exactas en el ancho disponible, o flexWrap
+// baja la ultima y deja un hueco por fila.
 const GRID_H_PADDING = 20;
 const CARD_GAP = 10;
-const CARD_WIDTH = Math.floor((width - GRID_H_PADDING * 2 - CARD_GAP) / 2);
+const MIN_CARD_WIDTH = 150;
 
 interface ThemeSelectionScreenProps {
     onBack: () => void;
@@ -40,6 +40,63 @@ const CATEGORY_TABS = [
     { id: 'culture', label: 'Sociedad', icon: 'earth-outline' },
     { id: 'local', label: 'Colombia / Caribe', icon: 'musical-notes-outline' },
 ];
+
+interface ThemeCardProps {
+    theme: Theme;
+    width: number;
+    isSelected: boolean;
+    onSelect: (themeId: string) => void;
+    onDelete: (theme: Theme) => void;
+}
+
+// Memorizada: al escribir en el buscador o elegir una tematica solo se repintan
+// las tarjetas que cambian.
+const ThemeCard = React.memo<ThemeCardProps>(({ theme, width, isSelected, onSelect, onDelete }) => (
+    <View style={{ width }}>
+        <TouchableOpacity
+            style={[styles.themeCard, isSelected && { borderColor: theme.color }]}
+            onPress={() => onSelect(theme.id)}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={`${theme.name}, ${theme.words.length} palabras`}
+            accessibilityState={{ selected: isSelected }}
+        >
+            <LinearGradient
+                colors={isSelected ? [`${theme.color}45`, 'rgba(255, 255, 255, 0.04)'] : gradients.cardGlass}
+                style={styles.themeCardGradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+            >
+                <View style={[styles.iconContainer, { backgroundColor: `${theme.color}25` }]}>
+                    <Text style={styles.themeIcon}>{theme.icon}</Text>
+                </View>
+                <Text style={styles.themeName} numberOfLines={2}>
+                    {theme.name}
+                </Text>
+                <Text style={styles.themeWordCount}>{theme.words.length} palabras</Text>
+
+                {isSelected ? (
+                    <View style={[styles.selectedBadge, { backgroundColor: theme.color }]}>
+                        <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                    </View>
+                ) : null}
+            </LinearGradient>
+        </TouchableOpacity>
+
+        {theme.isAiGenerated ? (
+            <TouchableOpacity
+                style={styles.deleteCustomBtn}
+                onPress={() => onDelete(theme)}
+                activeOpacity={0.7}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Eliminar ${theme.name}`}
+            >
+                <Ionicons name="trash-outline" size={15} color={colors.impostorLight} />
+            </TouchableOpacity>
+        ) : null}
+    </View>
+));
 
 export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
     onBack,
@@ -74,7 +131,12 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
         ]).start();
     }, []);
 
-    const filteredThemes = allThemes.filter((theme) => {
+    const { width } = useWindowDimensions();
+    const available = width - GRID_H_PADDING * 2;
+    const columns = Math.max(2, Math.floor((available + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP)));
+    const cardWidth = Math.floor((available - CARD_GAP * (columns - 1)) / columns);
+
+    const filteredThemes = useMemo(() => allThemes.filter((theme) => {
         if (selectedTab === 'ai') {
             if (!theme.isAiGenerated && !customThemes.some(ct => ct.id === theme.id)) return false;
         } else if (selectedTab === 'popular') {
@@ -88,18 +150,31 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
         }
 
         if (searchQuery.trim().length > 0) {
-            const query = searchQuery.toLowerCase();
-            const matchesName = theme.name.toLowerCase().includes(query);
-            const matchesWords = theme.words.some(w => w.word.toLowerCase().includes(query));
-            return matchesName || matchesWords;
+            const query = normalizeText(searchQuery);
+            return (
+                normalizeText(theme.name).includes(query) ||
+                theme.words.some(w => normalizeText(w.word).includes(query))
+            );
         }
 
         return true;
-    });
+    }), [allThemes, customThemes, selectedTab, searchQuery]);
 
-    const handleSelectTheme = (themeId: string) => {
+    const handleSelectTheme = useCallback((themeId: string) => {
         Vibration.vibrate(20);
         setSelectedThemeId(themeId);
+    }, []);
+
+    const handleAskDelete = useCallback((theme: Theme) => {
+        Vibration.vibrate(15);
+        setDeletingTheme({ id: theme.id, name: theme.name });
+    }, []);
+
+    // Sortea dentro de lo que se esta viendo, para respetar categoria y busqueda
+    const handleRandomTheme = () => {
+        const options = filteredThemes.filter(t => t.id !== selectedThemeId);
+        if (options.length === 0) return;
+        handleSelectTheme(options[Math.floor(Math.random() * options.length)].id);
     };
 
     const handleConfirm = () => {
@@ -149,22 +224,26 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                 ]}
             >
                 <View style={styles.topNavRow}>
-                    <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
+                    <TouchableOpacity accessibilityRole="button" style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
                         <Ionicons name="arrow-back" size={20} color={colors.textSecondary} />
                         <Text style={styles.backButtonText}>Jugadores</Text>
                     </TouchableOpacity>
 
-                    <View style={styles.headerBadge}>
-                        <Text style={styles.headerBadgeText}>
-                            {allThemes.length} Temáticas
-                        </Text>
-                    </View>
+                    <TouchableOpacity
+                        accessibilityRole="button"
+                        style={styles.headerBadge}
+                        onPress={handleRandomTheme}
+                        activeOpacity={0.75}
+                    >
+                        <Ionicons name="shuffle" size={16} color={colors.cyan} />
+                        <Text style={styles.headerBadgeText}>Al azar</Text>
+                    </TouchableOpacity>
                 </View>
 
                 <View style={styles.titleSection}>
                     <Text style={styles.title}>Elige la Temática</Text>
                     <Text style={styles.subtitle}>
-                        Selecciona el universo de palabras secretas para esta partida
+                        De aquí saldrá la palabra secreta
                     </Text>
                 </View>
             </Animated.View>
@@ -174,9 +253,12 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                 style={styles.scroll}
                 contentContainerStyle={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
             >
                 {/* AI Theme Generator Banner */}
                 <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.aiHeroBanner}
                     onPress={() => {
                         Vibration.vibrate(20);
@@ -193,15 +275,9 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                         <View style={styles.aiHeroInner}>
                             <View style={styles.aiHeroIconBox}>
                                 <MaterialCommunityIcons name="robot" size={24} color="#FFFFFF" />
-                                <View style={styles.aiSparkleBadge}>
-                                    <Text style={styles.aiSparkleText}>IA</Text>
-                                </View>
                             </View>
 
                             <View style={styles.aiHeroContent}>
-                                <View style={styles.aiHeroBadgeRow}>
-                                    <Text style={styles.aiHeroBadge}>CREADOR MÁGICO</Text>
-                                </View>
                                 <Text style={styles.aiHeroTitle}>Crear Temática con IA</Text>
                                 <Text style={styles.aiHeroSubtitle}>
                                     Genera palabras y pistas sobre cualquier tema al instante
@@ -226,7 +302,7 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                         onChangeText={setSearchQuery}
                     />
                     {searchQuery.length > 0 && (
-                        <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.searchClearBtn}>
+                        <TouchableOpacity accessibilityRole="button" onPress={() => setSearchQuery('')} hitSlop={12} accessibilityLabel="Borrar búsqueda" style={styles.searchClearBtn}>
                             <Ionicons name="close-circle" size={16} color={colors.textMuted} />
                         </TouchableOpacity>
                     )}
@@ -236,12 +312,14 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                 <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
+                    style={styles.tabsScroll}
                     contentContainerStyle={styles.tabsRow}
                 >
                     {CATEGORY_TABS.map(tab => {
                         const isActive = selectedTab === tab.id;
                         return (
                             <TouchableOpacity
+                                accessibilityRole="button"
                                 key={tab.id}
                                 style={[
                                     styles.tabPill,
@@ -251,6 +329,7 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                                     Vibration.vibrate(10);
                                     setSelectedTab(tab.id);
                                 }}
+                                accessibilityState={{ selected: isActive }}
                                 activeOpacity={0.75}
                             >
                                 <Ionicons
@@ -282,6 +361,7 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                                 Intenta con otro término o crea una personalizada con IA
                             </Text>
                             <TouchableOpacity
+                                accessibilityRole="button"
                                 style={styles.emptyCreateBtn}
                                 onPress={() => setShowAIModal(true)}
                             >
@@ -290,128 +370,46 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
                             </TouchableOpacity>
                         </View>
                     ) : (
-                        filteredThemes.map((theme) => {
-                            const isSelected = selectedThemeId === theme.id;
-                            const isCustom = theme.isAiGenerated || customThemes.some(ct => ct.id === theme.id);
-
-                            return (
-                                <View key={theme.id} style={styles.themeCardContainer}>
-                                    <TouchableOpacity
-                                        style={[
-                                            styles.themeCard,
-                                            isSelected && styles.themeCardSelected,
-                                        ]}
-                                        onPress={() => handleSelectTheme(theme.id)}
-                                        activeOpacity={0.8}
-                                    >
-                                        <LinearGradient
-                                            colors={
-                                                isSelected
-                                                    ? [`${theme.color}45`, 'rgba(255, 255, 255, 0.04)']
-                                                    : gradients.cardGlass
-                                            }
-                                            style={styles.themeCardGradient}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 1 }}
-                                        >
-                                            {isCustom && (
-                                                <View style={styles.customThemeBadge}>
-                                                    <Text style={styles.customThemeBadgeText}>IA</Text>
-                                                </View>
-                                            )}
-
-                                            <View
-                                                style={[
-                                                    styles.iconContainer,
-                                                    { backgroundColor: `${theme.color}25` },
-                                                ]}
-                                            >
-                                                <Text style={styles.themeIcon}>{theme.icon}</Text>
-                                            </View>
-
-                                            <Text
-                                                style={[
-                                                    styles.themeName,
-                                                    isSelected && { color: theme.color },
-                                                ]}
-                                                numberOfLines={1}
-                                            >
-                                                {theme.name}
-                                            </Text>
-
-                                            <View style={styles.wordCountBadge}>
-                                                <Text style={styles.themeWordCount}>
-                                                    {theme.words.length} palabras
-                                                </Text>
-                                            </View>
-
-                                            {isSelected && (
-                                                <View
-                                                    style={[
-                                                        styles.selectedBadge,
-                                                        { backgroundColor: theme.color },
-                                                    ]}
-                                                >
-                                                    <Ionicons name="checkmark" size={14} color="#FFFFFF" />
-                                                </View>
-                                            )}
-
-                                            {isSelected && (
-                                                <View
-                                                    style={[
-                                                        styles.selectedBorder,
-                                                        { borderColor: theme.color },
-                                                    ]}
-                                                />
-                                            )}
-                                        </LinearGradient>
-                                    </TouchableOpacity>
-
-                                    {/* Dedicated Delete Button for Custom Themes */}
-                                    {isCustom && (
-                                        <TouchableOpacity
-                                            style={styles.deleteCustomBtn}
-                                            onPress={() => {
-                                                Vibration.vibrate(15);
-                                                setDeletingTheme({ id: theme.id, name: theme.name });
-                                            }}
-                                            activeOpacity={0.7}
-                                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                        >
-                                            <View style={styles.deleteCustomInner}>
-                                                <Ionicons name="trash" size={14} color={colors.impostor} />
-                                            </View>
-                                        </TouchableOpacity>
-                                    )}
-                                </View>
-                            );
-                        })
+                        filteredThemes.map(theme => (
+                            <ThemeCard
+                                key={theme.id}
+                                theme={theme}
+                                width={cardWidth}
+                                isSelected={selectedThemeId === theme.id}
+                                onSelect={handleSelectTheme}
+                                onDelete={handleAskDelete}
+                            />
+                        ))
                     )}
                 </View>
             </ScrollView>
 
             {/* Fixed Bottom CTA Bar */}
-            {selectedThemeId && (
-                <View style={styles.bottomBar}>
-                    <TouchableOpacity
-                        style={styles.confirmButton}
-                        onPress={handleConfirm}
-                        activeOpacity={0.85}
+            <View style={styles.bottomBar}>
+                <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.confirmButton}
+                    onPress={handleConfirm}
+                    disabled={!selectedThemeObj}
+                    activeOpacity={0.85}
+                    accessibilityState={{ disabled: !selectedThemeObj }}
+                >
+                    <LinearGradient
+                        colors={selectedThemeObj ? gradients.primaryAction : ['#232635', '#1B1E2B']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.confirmButtonGradient}
                     >
-                        <LinearGradient
-                            colors={[selectedThemeObj?.color || '#7952FF', '#7952FF']}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 0 }}
-                            style={styles.confirmButtonGradient}
+                        <Text
+                            style={[styles.confirmButtonText, !selectedThemeObj && { color: colors.textMuted }]}
+                            numberOfLines={1}
                         >
-                            <Text style={styles.confirmButtonText}>
-                                Iniciar con {selectedThemeObj?.name}
-                            </Text>
-                            <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 8 }} />
-                        </LinearGradient>
-                    </TouchableOpacity>
-                </View>
-            )}
+                            {selectedThemeObj ? `Iniciar con ${selectedThemeObj.name}` : 'Elige una temática'}
+                        </Text>
+                        {selectedThemeObj ? <Ionicons name="arrow-forward" size={18} color="#FFFFFF" /> : null}
+                    </LinearGradient>
+                </TouchableOpacity>
+            </View>
 
             {/* AI Theme Modal */}
             <AIThemeModal
@@ -422,53 +420,15 @@ export const ThemeSelectionScreen: React.FC<ThemeSelectionScreenProps> = ({
             />
 
             {/* Delete Theme Confirmation Modal */}
-            <Modal
+            <ConfirmModal
                 visible={deletingTheme !== null}
-                transparent
-                animationType="fade"
-                onRequestClose={() => setDeletingTheme(null)}
-            >
-                <View style={styles.deleteModalOverlay}>
-                    <View style={styles.deleteModalCard}>
-                        <LinearGradient
-                            colors={gradients.sheetGlass}
-                            style={styles.deleteModalGradient}
-                        >
-                            <View style={styles.deleteIconCircle}>
-                                <Ionicons name="trash-outline" size={32} color={colors.impostor} />
-                            </View>
-
-                            <Text style={styles.deleteModalTitle}>¿Eliminar Temática?</Text>
-                            <Text style={styles.deleteModalDescription}>
-                                ¿Deseas eliminar permanentemente "{deletingTheme?.name}" de tus temas personalizados de IA?
-                            </Text>
-
-                            <View style={styles.deleteModalActionsRow}>
-                                <TouchableOpacity
-                                    style={styles.cancelDeleteModalBtn}
-                                    onPress={() => setDeletingTheme(null)}
-                                    activeOpacity={0.8}
-                                >
-                                    <Text style={styles.cancelDeleteModalText}>Cancelar</Text>
-                                </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={styles.confirmDeleteModalBtn}
-                                    onPress={handleConfirmDelete}
-                                    activeOpacity={0.85}
-                                >
-                                    <LinearGradient
-                                        colors={['#FF2A55', '#D6133C']}
-                                        style={styles.confirmDeleteModalGradient}
-                                    >
-                                        <Text style={styles.confirmDeleteModalText}>Sí, Eliminar</Text>
-                                    </LinearGradient>
-                                </TouchableOpacity>
-                            </View>
-                        </LinearGradient>
-                    </View>
-                </View>
-            </Modal>
+                icon="trash-outline"
+                title="¿Eliminar temática?"
+                message={`"${deletingTheme?.name ?? ''}" se borrará de tus temas de IA. No se puede deshacer.`}
+                actions={[{ label: 'Eliminar', tone: 'danger', icon: 'trash-outline', onPress: handleConfirmDelete }]}
+                cancelLabel="Conservar"
+                onCancel={() => setDeletingTheme(null)}
+            />
         </View>
     );
 };
@@ -479,7 +439,7 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgDeep,
     },
     header: {
-        paddingTop: 54,
+        paddingTop: 12,
         paddingHorizontal: 20,
         paddingBottom: 12,
     },
@@ -501,6 +461,10 @@ const styles = StyleSheet.create({
         fontWeight: '700',
     },
     headerBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        minHeight: 36,
         backgroundColor: colors.bgGlassHover,
         paddingHorizontal: 10,
         paddingVertical: 4,
@@ -532,7 +496,7 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         paddingHorizontal: GRID_H_PADDING,
-        paddingBottom: 100,
+        paddingBottom: 24,
     },
     aiHeroBanner: {
         borderRadius: 20,
@@ -559,32 +523,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         position: 'relative',
     },
-    aiSparkleBadge: {
-        position: 'absolute',
-        top: -4,
-        right: -4,
-        backgroundColor: colors.aiPink,
-        borderRadius: 6,
-        paddingHorizontal: 4,
-        paddingVertical: 1,
-    },
-    aiSparkleText: {
-        fontSize: 8,
-        fontWeight: '900',
-        color: '#FFFFFF',
-    },
     aiHeroContent: {
         flex: 1,
-    },
-    aiHeroBadgeRow: {
-        flexDirection: 'row',
-        marginBottom: 2,
-    },
-    aiHeroBadge: {
-        fontSize: 9,
-        fontWeight: '900',
-        color: colors.cyan,
-        letterSpacing: 1,
     },
     aiHeroTitle: {
         fontSize: 15,
@@ -592,7 +532,7 @@ const styles = StyleSheet.create({
         color: colors.textPrimary,
     },
     aiHeroSubtitle: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textMuted,
         marginTop: 1,
     },
@@ -624,13 +564,18 @@ const styles = StyleSheet.create({
     searchClearBtn: {
         padding: 4,
     },
+    tabsScroll: {
+        marginHorizontal: -GRID_H_PADDING,
+        flexGrow: 0,
+    },
     tabsRow: {
+        paddingHorizontal: GRID_H_PADDING,
         flexDirection: 'row',
         gap: 8,
         marginBottom: 14,
-        paddingRight: 20,
     },
     tabPill: {
+        minHeight: 40,
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: colors.bgCard,
@@ -659,18 +604,11 @@ const styles = StyleSheet.create({
         justifyContent: 'flex-start',
         gap: CARD_GAP,
     },
-    themeCardContainer: {
-        width: CARD_WIDTH,
-        position: 'relative',
-    },
     themeCard: {
         borderRadius: 18,
         overflow: 'hidden',
-        borderWidth: 1,
+        borderWidth: 2,
         borderColor: colors.borderSubtle,
-    },
-    themeCardSelected: {
-        borderWidth: 0,
     },
     themeCardGradient: {
         padding: 14,
@@ -678,20 +616,6 @@ const styles = StyleSheet.create({
         minHeight: 145,
         justifyContent: 'center',
         position: 'relative',
-    },
-    customThemeBadge: {
-        position: 'absolute',
-        top: 8,
-        left: 8,
-        backgroundColor: 'rgba(0, 240, 255, 0.2)',
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 6,
-    },
-    customThemeBadgeText: {
-        fontSize: 9,
-        color: colors.cyan,
-        fontWeight: '900',
     },
     iconContainer: {
         width: 50,
@@ -711,14 +635,8 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         marginBottom: 4,
     },
-    wordCountBadge: {
-        backgroundColor: colors.bgGlassHover,
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: 8,
-    },
     themeWordCount: {
-        fontSize: 10,
+        fontSize: 12,
         color: colors.textMuted,
         fontWeight: '600',
     },
@@ -732,31 +650,16 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
     },
-    selectedBorder: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        borderRadius: 18,
-        borderWidth: 2,
-    },
     deleteCustomBtn: {
         position: 'absolute',
-        bottom: 8,
-        right: 8,
-        zIndex: 30,
-        elevation: 30,
-    },
-    deleteCustomInner: {
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        backgroundColor: 'rgba(255, 42, 85, 0.2)',
+        top: 8,
+        left: 8,
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: 'rgba(255, 42, 85, 0.16)',
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.4)',
     },
     emptyState: {
         width: '100%',
@@ -789,13 +692,9 @@ const styles = StyleSheet.create({
         color: '#FFFFFF',
     },
     bottomBar: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
         paddingHorizontal: 20,
         paddingTop: 12,
-        paddingBottom: 34,
+        paddingBottom: 16,
         backgroundColor: 'rgba(7, 8, 12, 0.95)',
         borderTopWidth: 1,
         borderTopColor: colors.borderSubtle,
@@ -805,92 +704,18 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
     },
     confirmButtonGradient: {
+        gap: 8,
+        paddingHorizontal: 16,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         paddingVertical: 16,
     },
     confirmButtonText: {
+        flexShrink: 1,
         fontSize: 16,
         fontWeight: '900',
         color: '#FFFFFF',
         letterSpacing: 0.3,
-    },
-    deleteModalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.88)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 24,
-    },
-    deleteModalCard: {
-        width: '100%',
-        maxWidth: 340,
-        borderRadius: 24,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    deleteModalGradient: {
-        padding: 24,
-        alignItems: 'center',
-    },
-    deleteIconCircle: {
-        width: 64,
-        height: 64,
-        borderRadius: 32,
-        backgroundColor: 'rgba(255, 42, 85, 0.15)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 14,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.3)',
-    },
-    deleteModalTitle: {
-        fontSize: 18,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        marginBottom: 8,
-    },
-    deleteModalDescription: {
-        fontSize: 13,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        lineHeight: 18,
-        marginBottom: 20,
-    },
-    deleteModalActionsRow: {
-        flexDirection: 'row',
-        gap: 10,
-        width: '100%',
-    },
-    cancelDeleteModalBtn: {
-        flex: 1,
-        backgroundColor: colors.bgGlassHover,
-        paddingVertical: 14,
-        borderRadius: 14,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    cancelDeleteModalText: {
-        color: colors.textSecondary,
-        fontWeight: '800',
-        fontSize: 14,
-    },
-    confirmDeleteModalBtn: {
-        flex: 1.4,
-        borderRadius: 14,
-        overflow: 'hidden',
-    },
-    confirmDeleteModalGradient: {
-        paddingVertical: 14,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    confirmDeleteModalText: {
-        color: '#FFFFFF',
-        fontWeight: '900',
-        fontSize: 14,
     },
 });

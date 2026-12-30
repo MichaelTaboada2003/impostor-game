@@ -45,18 +45,8 @@ export const colors = {
     // Typography Hierarchy
     textPrimary: '#FFFFFF',
     textSecondary: 'rgba(255, 255, 255, 0.75)',
-    textMuted: 'rgba(255, 255, 255, 0.45)',
-    textDisabled: 'rgba(255, 255, 255, 0.25)',
-
-    // Legacy compat
-    background: '#07080C',
-    backgroundLight: '#10121B',
-    backgroundCard: '#171A27',
-    surface: '#10121B',
-    surfaceLight: '#171A27',
-    impostorRed: '#FF2A55',
-    crewmateBlue: '#00F0FF',
-    accent: '#FF4D94',
+    textMuted: 'rgba(255, 255, 255, 0.62)',
+    textDisabled: 'rgba(255, 255, 255, 0.42)',
 };
 
 export const gradients = {

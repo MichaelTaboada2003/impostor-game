@@ -5,10 +5,7 @@ import {
     StyleSheet,
     TouchableOpacity,
     Animated,
-    Dimensions,
     Vibration,
-    Alert,
-    Modal,
     Pressable,
 } from 'react-native';
 
@@ -16,9 +13,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { colors, gradients } from '../styles/colors';
-import { useAndroidBack } from '../hooks/device';
-
-const { width } = Dimensions.get('window');
+import { useAndroidBack, useReducedMotion } from '../hooks/device';
+import { ConfirmModal } from '../components/ConfirmModal';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 
 interface RoleDistributionScreenProps {
     onBack: () => void;
@@ -64,6 +61,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const pulseAnim = useRef(new Animated.Value(1)).current;
 
+    const reducedMotion = useReducedMotion();
     const currentPlayer = getCurrentPlayer();
     const currentTheme = currentThemeData;
     const isUndercoverMode = gameState.config.gameMode === 'undercover';
@@ -75,6 +73,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
 
         pulseLoop.current?.stop();
         pulseAnim.setValue(1);
+        if (reducedMotion) return;
         pulseLoop.current = Animated.loop(
             Animated.sequence([
                 Animated.timing(pulseAnim, { toValue: 1.05, duration: 900, useNativeDriver: true }),
@@ -86,7 +85,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
         return () => {
             pulseLoop.current?.stop();
         };
-    }, [gameState.currentPlayerIndex]);
+    }, [gameState.currentPlayerIndex, reducedMotion]);
 
     const resetToWaiting = () => {
         cardStateRef.current = 'waiting';
@@ -165,7 +164,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
 
         if (currentPlayer?.isImpostor && !isUndercoverMode) {
             Vibration.vibrate([0, 80, 40, 80, 40, 150]);
-            Animated.sequence([
+            if (!reducedMotion) Animated.sequence([
                 Animated.timing(shakeAnim, { toValue: 8, duration: 40, useNativeDriver: true }),
                 Animated.timing(shakeAnim, { toValue: -8, duration: 40, useNativeDriver: true }),
                 Animated.timing(shakeAnim, { toValue: 6, duration: 40, useNativeDriver: true }),
@@ -224,66 +223,25 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
                 style={StyleSheet.absoluteFillObject}
             />
 
-            <Modal
-                transparent
+            <ConfirmModal
                 visible={showExitModal}
-                animationType="fade"
-                onRequestClose={() => setShowExitModal(false)}
-            >
-                <View style={styles.modalOverlay}>
-                    <View style={styles.modalBox}>
-                        <LinearGradient
-                            colors={gradients.sheetGlass}
-                            style={styles.modalGradient}
-                        >
-                            <View style={styles.modalIconCircle}>
-                                <Ionicons name="exit-outline" size={32} color={colors.impostor} />
-                            </View>
-
-                            <Text style={styles.modalTitle}>¿Salir de la partida?</Text>
-                            <Text style={styles.modalSubtitle}>
-                                Si hubo una equivocación, puedes volver atrás o cambiar de tema sin tener que pasar por todos los jugadores.
-                            </Text>
-
-                            <TouchableOpacity
-                                style={styles.modalPrimaryBtn}
-                                onPress={handleChangeTheme}
-                                activeOpacity={0.85}
-                            >
-                                <LinearGradient
-                                    colors={['#7952FF', '#9D7DFF']}
-                                    style={styles.modalPrimaryGradient}
-                                >
-                                    <Ionicons name="sparkles-outline" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-                                    <Text style={styles.modalPrimaryText}>Cambiar Temática</Text>
-                                </LinearGradient>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.modalDangerBtn}
-                                onPress={handleResetAll}
-                                activeOpacity={0.8}
-                            >
-                                <Ionicons name="refresh-outline" size={16} color={colors.impostor} style={{ marginRight: 6 }} />
-                                <Text style={styles.modalDangerText}>Reiniciar Todo</Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                                style={styles.modalCancelBtn}
-                                onPress={() => setShowExitModal(false)}
-                            >
-                                <Text style={styles.modalCancelText}>Continuar Viendo</Text>
-                            </TouchableOpacity>
-                        </LinearGradient>
-                    </View>
-                </View>
-            </Modal>
+                icon="exit-outline"
+                title="¿Salir del reparto?"
+                message="Los roles de esta partida se pierden. Los nombres y ajustes se conservan."
+                actions={[
+                    { label: 'Cambiar temática', tone: 'primary', icon: 'grid-outline', onPress: handleChangeTheme },
+                    { label: 'Volver al inicio', tone: 'danger', icon: 'home-outline', onPress: handleResetAll },
+                ]}
+                cancelLabel="Seguir repartiendo"
+                onCancel={() => setShowExitModal(false)}
+            />
 
 
             <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
                 {/* Top Nav with Close / Exit Button */}
                 <View style={styles.topNav}>
                     <TouchableOpacity
+                        accessibilityRole="button"
                         style={styles.exitBtn}
                         onPress={handleOpenExitModal}
                         activeOpacity={0.7}
@@ -295,7 +253,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
 
                     <View style={styles.themeTag}>
                         <Text style={styles.themeIcon}>{currentTheme?.icon || '🎭'}</Text>
-                        <Text style={styles.themeName}>{currentTheme?.name}</Text>
+                        <Text style={styles.themeName} numberOfLines={1}>{currentTheme?.name}</Text>
                     </View>
                 </View>
 
@@ -314,15 +272,11 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
 
                 {/* Player Header Avatar */}
                 <View style={styles.playerSection}>
-                    <View style={styles.playerAvatar}>
-                        <Text style={styles.playerInitial}>
-                            {currentPlayer.name.charAt(0).toUpperCase()}
-                        </Text>
-                    </View>
-                    <Text style={styles.playerName}>{currentPlayer.name}</Text>
+                    <PlayerAvatar name={currentPlayer.name} index={currentPlayer.id} size={56} />
+                    <Text style={styles.playerName} numberOfLines={1}>{currentPlayer.name}</Text>
                     <Text style={styles.playerInstruction}>
-                        {cardState === 'waiting' && 'Pasa el dispositivo y mantén presionado'}
-                        {cardState === 'revealing' && 'Mantén presionado para revelar...'}
+                        {cardState === 'waiting' && 'Que nadie más vea la pantalla'}
+                        {cardState === 'revealing' && 'No sueltes todavía...'}
                         {cardState === 'revealed' && 'Memoriza tu rol y palabra en secreto'}
                     </Text>
                 </View>
@@ -340,6 +294,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
                         ]}
                     >
                         <TouchableOpacity
+                            accessibilityRole="button"
                             style={styles.cardTouchable}
                             onPressIn={startHold}
                             onPressOut={cancelHold}
@@ -358,7 +313,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
 
                                 <Text style={styles.cardHiddenTitle}>IDENTIDAD PRIVADA</Text>
                                 <Text style={styles.cardHiddenText}>
-                                    {cardState === 'waiting' ? 'Mantén presionado para ver tu rol' : 'Verificando huella...'}
+                                    {cardState === 'waiting' ? 'Mantén presionado para ver tu rol' : 'Revelando tu rol...'}
                                 </Text>
 
                                 <View style={styles.holdProgressContainer}>
@@ -428,7 +383,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
                                     <Text style={styles.wordDisplayLabel}>
                                         {isClassicImpostor ? 'TU SITUACIÓN' : 'TU PALABRA SECRETA'}
                                     </Text>
-                                    <Text style={styles.wordDisplayText}>
+                                    <Text style={styles.wordDisplayText} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6}>
                                         {currentPlayer.word || (isClassicImpostor ? '???' : (gameState.secretWord || 'Palabra'))}
                                     </Text>
 
@@ -439,7 +394,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
                                         <Text style={styles.impostorWarningTitle}>NO CONOCES LA PALABRA</Text>
                                         {hasHints && currentPlayer.hint ? (
                                             <View style={styles.hintLine}>
-                                                <Text style={styles.hintPrefix}>Pista de auxilio: </Text>
+                                                <Text style={styles.hintPrefix}>Tu pista: </Text>
                                                 <Text style={styles.hintHighlight}>{currentPlayer.hint}</Text>
                                             </View>
                                         ) : null}
@@ -561,6 +516,8 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
     themeTag: {
+        flexShrink: 1,
+        marginLeft: 12,
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: colors.bgCard,
@@ -575,6 +532,7 @@ const styles = StyleSheet.create({
         fontSize: 14,
     },
     themeName: {
+        flexShrink: 1,
         fontSize: 12,
         color: colors.textSecondary,
         fontWeight: '800',
@@ -583,23 +541,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginBottom: 16,
     },
-    playerAvatar: {
-        width: 52,
-        height: 52,
-        borderRadius: 16,
-        backgroundColor: colors.bgElevated,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 8,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    playerInitial: {
-        fontSize: 22,
-        fontWeight: '900',
-        color: colors.primaryLight,
-    },
     playerName: {
+        marginTop: 10,
         fontSize: 22,
         fontWeight: '900',
         color: colors.textPrimary,
@@ -616,7 +559,8 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     card: {
-        width: width - 48,
+        width: '100%',
+        maxWidth: 420,
         minHeight: 275,
         borderRadius: 24,
         borderWidth: 1,
@@ -702,7 +646,7 @@ const styles = StyleSheet.create({
         marginBottom: 12,
     },
     wordDisplayLabel: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '900',
         color: colors.textMuted,
         letterSpacing: 1.5,
@@ -729,11 +673,11 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     hintPrefix: {
-        fontSize: 12,
+        fontSize: 15,
         color: colors.textMuted,
     },
     hintHighlight: {
-        fontSize: 13,
+        fontSize: 16,
         fontWeight: '800',
         color: colors.warning,
     },
@@ -779,92 +723,6 @@ const styles = StyleSheet.create({
         fontWeight: '800',
         color: colors.textSecondary,
         textAlign: 'center',
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.88)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 24,
-    },
-    modalBox: {
-        width: '100%',
-        maxWidth: 340,
-        borderRadius: 24,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    modalGradient: {
-        padding: 24,
-        alignItems: 'center',
-    },
-    modalIconCircle: {
-        width: 64,
-        height: 64,
-        borderRadius: 32,
-        backgroundColor: 'rgba(255, 42, 85, 0.15)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 14,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.3)',
-    },
-    modalTitle: {
-        fontSize: 20,
-        fontWeight: '900',
-        color: colors.textPrimary,
-        marginBottom: 8,
-        textAlign: 'center',
-    },
-    modalSubtitle: {
-        fontSize: 13,
-        color: colors.textSecondary,
-        textAlign: 'center',
-        lineHeight: 18,
-        marginBottom: 20,
-    },
-    modalPrimaryBtn: {
-        width: '100%',
-        borderRadius: 14,
-        overflow: 'hidden',
-        marginBottom: 10,
-    },
-    modalPrimaryGradient: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 14,
-    },
-    modalPrimaryText: {
-        color: '#FFFFFF',
-        fontWeight: '900',
-        fontSize: 15,
-    },
-    modalDangerBtn: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(255, 42, 85, 0.12)',
-        paddingVertical: 14,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 42, 85, 0.35)',
-        marginBottom: 12,
-    },
-    modalDangerText: {
-        color: colors.impostor,
-        fontWeight: '800',
-        fontSize: 14,
-    },
-    modalCancelBtn: {
-        paddingVertical: 8,
-    },
-    modalCancelText: {
-        color: colors.textMuted,
-        fontWeight: '700',
-        fontSize: 13,
     },
 });
 

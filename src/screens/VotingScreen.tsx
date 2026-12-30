@@ -6,7 +6,6 @@ import {
     TouchableOpacity,
     ScrollView,
     Animated,
-    Dimensions,
     Vibration,
     Modal,
 } from 'react-native';
@@ -15,9 +14,8 @@ import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { Player } from '../types/game';
 import { colors, gradients } from '../styles/colors';
-import { useAndroidBack } from '../hooks/device';
-
-const { width } = Dimensions.get('window');
+import { useAndroidBack, useReducedMotion } from '../hooks/device';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 
 interface VotingScreenProps {
     onVotedComplete: () => void;
@@ -45,6 +43,8 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const shakeAnim = useRef(new Animated.Value(0)).current;
+    const suspectsScroll = useRef<ScrollView>(null);
+    const reducedMotion = useReducedMotion();
 
     useEffect(() => {
         Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
@@ -72,6 +72,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
         if (activeVoterIndex < totalPlayers - 1) {
             setActiveVoterIndex(prev => prev + 1);
+            suspectsScroll.current?.scrollTo({ y: 0, animated: false });
         } else {
             const outcome = calculateVotingResults();
             setVotingOutcome(outcome);
@@ -89,6 +90,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
             Vibration.vibrate([0, 200, 100, 200]);
         }
 
+        if (reducedMotion) return;
         Animated.sequence([
             Animated.timing(shakeAnim, { toValue: 8, duration: 40, useNativeDriver: true }),
             Animated.timing(shakeAnim, { toValue: -8, duration: 40, useNativeDriver: true }),
@@ -121,7 +123,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                 {/* Header */}
                 <View style={styles.header}>
                     <View style={styles.topNavRow}>
-                        <TouchableOpacity onPress={onBackToDiscussion} style={styles.backBtn} activeOpacity={0.7}>
+                        <TouchableOpacity accessibilityRole="button" onPress={onBackToDiscussion} style={styles.backBtn} activeOpacity={0.7}>
                             <Ionicons name="arrow-back" size={16} color={colors.textSecondary} />
                             <Text style={styles.backBtnText}>Volver a Debate</Text>
                         </TouchableOpacity>
@@ -134,17 +136,19 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                     </View>
 
                     <View style={styles.voterHeaderCard}>
-                        <View style={styles.voterTagRow}>
-                            <View style={styles.voterBadge}>
-                                <Text style={styles.voterBadgeText}>
-                                    VOTO {activeVoterIndex + 1} DE {totalPlayers}
+                        <View style={styles.voterRow}>
+                            <PlayerAvatar name={currentVoter.name} index={currentVoter.id} size={48} />
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.title} numberOfLines={1}>
+                                    Vota {currentVoter.name}
+                                </Text>
+                                <Text style={styles.subtitle}>
+                                    {activeVoterIndex === 0
+                                        ? `Voto 1 de ${totalPlayers}`
+                                        : `Voto ${activeVoterIndex + 1} de ${totalPlayers} · pásale el teléfono`}
                                 </Text>
                             </View>
                         </View>
-                        <Text style={styles.title}>Fase de Votación</Text>
-                        <Text style={styles.subtitle}>
-                            Turno de <Text style={styles.highlightName}>{currentVoter?.name}</Text>
-                        </Text>
 
                         {/* Progress */}
                         <View style={styles.progressBarBg}>
@@ -162,12 +166,13 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                 <View style={styles.promptCard}>
                     <Ionicons name="finger-print" size={18} color={colors.impostor} style={{ marginRight: 8 }} />
                     <Text style={styles.promptText}>
-                        ¿Quién es el sospechoso de ser el Impostor?
+                        ¿Quién crees que es el impostor?
                     </Text>
                 </View>
 
                 {/* Suspects List */}
                 <ScrollView
+                    ref={suspectsScroll}
                     style={styles.suspectsScroll}
                     contentContainerStyle={styles.suspectsGrid}
                     showsVerticalScrollIndicator={false}
@@ -178,6 +183,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
                         return (
                             <TouchableOpacity
+                                accessibilityRole="button"
                                 key={player.id}
                                 style={[
                                     styles.suspectCard,
@@ -186,6 +192,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                 ]}
                                 onPress={() => handleSelectVote(player.id)}
                                 disabled={isSelf}
+                                accessibilityState={{ selected: isSelected, disabled: isSelf }}
                                 activeOpacity={0.8}
                             >
                                 <LinearGradient
@@ -196,16 +203,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                     }
                                     style={styles.suspectGradient}
                                 >
-                                    <View
-                                        style={[
-                                            styles.avatarCircle,
-                                            isSelected && styles.avatarCircleSelected,
-                                        ]}
-                                    >
-                                        <Text style={styles.avatarInitial}>
-                                            {player.name.charAt(0).toUpperCase()}
-                                        </Text>
-                                    </View>
+                                    <PlayerAvatar name={player.name} index={player.id} size={40} />
 
                                     <View style={{ flex: 1 }}>
                                         <Text
@@ -218,7 +216,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                             {player.name}
                                         </Text>
                                         {isSelf && (
-                                            <Text style={styles.selfLabel}>Eres tú · no puedes votarte</Text>
+                                            <Text style={styles.selfLabel}>No puedes votarte</Text>
                                         )}
                                     </View>
 
@@ -226,7 +224,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                         <View style={styles.suspectTagBox}>
                                             <Ionicons name="checkmark-circle" size={18} color={colors.impostor} />
                                         </View>
-                                    ) : (
+                                    ) : isSelf ? null : (
                                         <View style={styles.emptyCheckRadio} />
                                     )}
                                 </LinearGradient>
@@ -238,9 +236,9 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                 {/* Fixed Bottom CTA Bar */}
                 <View style={styles.bottomBar}>
                     <TouchableOpacity
+                        accessibilityRole="button"
                         style={[
                             styles.confirmVoteBtn,
-                            selectedSuspectId === null && styles.confirmVoteBtnDisabled,
                         ]}
                         onPress={handleConfirmVote}
                         disabled={selectedSuspectId === null}
@@ -250,7 +248,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                             colors={
                                 selectedSuspectId !== null
                                     ? ['#FF2A55', '#D6133C']
-                                    : ['#232635', '#161822']
+                                    : ['#232635', '#1B1E2B']
                             }
                             start={{ x: 0, y: 0 }}
                             end={{ x: 1, y: 0 }}
@@ -259,19 +257,18 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                             <Text
                                 style={[
                                     styles.confirmVoteText,
-                                    selectedSuspectId === null && { color: colors.textDisabled },
+                                    selectedSuspectId === null && { color: colors.textMuted },
                                 ]}
                             >
-                                {activeVoterIndex < totalPlayers - 1
+                                {selectedSuspectId === null
+                                    ? 'Elige un sospechoso'
+                                    : activeVoterIndex < totalPlayers - 1
                                     ? 'Confirmar Voto'
                                     : 'Ver Veredicto del Grupo'}
                             </Text>
-                            <Ionicons
-                                name="arrow-forward"
-                                size={18}
-                                color={selectedSuspectId !== null ? '#FFFFFF' : colors.textDisabled}
-                                style={{ marginLeft: 8 }}
-                            />
+                            {selectedSuspectId !== null ? (
+                                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 8 }} />
+                            ) : null}
                         </LinearGradient>
                     </TouchableOpacity>
                 </View>
@@ -282,6 +279,8 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                 visible={showEjectionModal}
                 transparent
                 animationType="fade"
+                // El veredicto no se descarta: hay que elegir como sigue la partida
+                onRequestClose={() => {}}
             >
                 <View style={styles.ejectionOverlay}>
                     <Animated.View
@@ -310,7 +309,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
                             {votingOutcome?.ejectedPlayer ? (
                                 <>
-                                    <Text style={styles.ejectedLabel}>El más votado por la tripulación es:</Text>
+                                    <Text style={styles.ejectedLabel}>El más votado, con {votingOutcome.ejectedPlayer.votesReceived} de {totalPlayers} votos</Text>
                                     <View style={styles.ejectedNameBox}>
                                         <Text style={styles.ejectedPlayerName}>
                                             {votingOutcome.ejectedPlayer.name}
@@ -319,6 +318,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
 
                                     {!revealedStatus ? (
                                         <TouchableOpacity
+                                            accessibilityRole="button"
                                             style={styles.revealIdentityBtn}
                                             onPress={handleRevealEjection}
                                             activeOpacity={0.85}
@@ -373,13 +373,14 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                                 {votingOutcome.ejectedPlayer.isImpostor
                                                     ? '¡La tripulación descubrió al impostor y gana la partida!'
                                                     : votingOutcome.isGameOver
-                                                    ? `El impostor sobrevivió las ${votingOutcome.maxRounds} rondas y gana la partida.`
+                                                    ? 'Era la última ronda: el impostor sobrevivió y gana la partida.'
                                                     : `"${votingOutcome.ejectedPlayer.name}" era inocente. El impostor sigue en juego.`}
                                             </Text>
 
                                             {/* If game is over (Impostor caught OR reached max rounds) */}
                                             {votingOutcome.isGameOver ? (
                                                 <TouchableOpacity
+                                                    accessibilityRole="button"
                                                     style={styles.goToResultsBtn}
                                                     onPress={handleGoToResults}
                                                     activeOpacity={0.85}
@@ -398,6 +399,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                                 /* If game continues to next round */
                                                 <View style={styles.roundActionCol}>
                                                     <TouchableOpacity
+                                                        accessibilityRole="button"
                                                         style={styles.nextRoundPrimaryBtn}
                                                         onPress={handleGoToNextRound}
                                                         activeOpacity={0.85}
@@ -407,12 +409,13 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                                             style={styles.nextRoundGradient}
                                                         >
                                                             <Text style={styles.nextRoundText}>
-                                                                ▶ Ir a Ronda {votingOutcome.currentRound + 1} de {votingOutcome.maxRounds}
+                                                                Ir a la ronda {votingOutcome.currentRound + 1} de {votingOutcome.maxRounds}
                                                             </Text>
                                                         </LinearGradient>
                                                     </TouchableOpacity>
 
                                                     <TouchableOpacity
+                                                        accessibilityRole="button"
                                                         style={styles.endGameNowBtn}
                                                         onPress={handleGoToResults}
                                                     >
@@ -429,15 +432,16 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                 /* TIE STATE */
                                 <View style={styles.tieBox}>
                                     <Ionicons name="scale-outline" size={44} color={colors.warning} style={{ marginBottom: 8 }} />
-                                    <Text style={styles.tieTitle}>EMPATE DE VOTOS</Text>
+                                    <Text style={styles.tieTitle}>EMPATE</Text>
                                     <Text style={styles.tieSub}>
                                         {votingOutcome?.isGameOver
-                                            ? `No hubo consenso y el impostor superó las ${votingOutcome?.maxRounds} rondas requeridas.`
+                                            ? 'No hubo consenso. El impostor aguantó hasta la última ronda y gana la partida.'
                                             : 'No hubo consenso para expulsar a un sospechoso. El impostor sigue libre.'}
                                     </Text>
 
                                     {votingOutcome?.isGameOver ? (
                                         <TouchableOpacity
+                                            accessibilityRole="button"
                                             style={styles.goToResultsBtn}
                                             onPress={handleGoToResults}
                                         >
@@ -445,12 +449,13 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                                 colors={['#7952FF', '#9D7DFF']}
                                                 style={styles.goToResultsGradient}
                                             >
-                                                <Text style={styles.goToResultsText}>Ver Resultados</Text>
+                                                <Text style={[styles.goToResultsText, { color: '#FFFFFF' }]}>Ver Resultados</Text>
                                             </LinearGradient>
                                         </TouchableOpacity>
                                     ) : (
                                         <View style={styles.roundActionCol}>
                                             <TouchableOpacity
+                                                accessibilityRole="button"
                                                 style={styles.nextRoundPrimaryBtn}
                                                 onPress={handleGoToNextRound}
                                                 activeOpacity={0.85}
@@ -460,12 +465,13 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                                     style={styles.nextRoundGradient}
                                                 >
                                                     <Text style={styles.nextRoundText}>
-                                                        ▶ Ir a Ronda {(votingOutcome?.currentRound || 1) + 1} de {votingOutcome?.maxRounds || 2}
+                                                        Ir a la ronda {(votingOutcome?.currentRound || 1) + 1} de {votingOutcome?.maxRounds || 2}
                                                     </Text>
                                                 </LinearGradient>
                                             </TouchableOpacity>
 
                                             <TouchableOpacity
+                                                accessibilityRole="button"
                                                 style={styles.endGameNowBtn}
                                                 onPress={handleGoToResults}
                                             >
@@ -493,7 +499,7 @@ const styles = StyleSheet.create({
     content: {
         flex: 1,
         paddingHorizontal: 20,
-        paddingTop: 54,
+        paddingTop: 12,
     },
     header: {
         marginBottom: 14,
@@ -524,7 +530,7 @@ const styles = StyleSheet.create({
         borderColor: colors.primaryLight,
     },
     roundHeaderBadgeText: {
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: '800',
         color: colors.primaryLight,
     },
@@ -535,36 +541,20 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: colors.borderSubtle,
     },
-    voterTagRow: {
+    voterRow: {
         flexDirection: 'row',
-        marginBottom: 4,
-    },
-    voterBadge: {
-        backgroundColor: 'rgba(255, 42, 85, 0.15)',
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: 6,
-    },
-    voterBadgeText: {
-        fontSize: 10,
-        fontWeight: '900',
-        color: colors.impostor,
-        letterSpacing: 0.8,
+        alignItems: 'center',
+        gap: 12,
     },
     title: {
         fontSize: 22,
         fontWeight: '900',
         color: colors.textPrimary,
-        marginTop: 4,
     },
     subtitle: {
         fontSize: 13,
         color: colors.textMuted,
         marginTop: 2,
-    },
-    highlightName: {
-        color: colors.cyan,
-        fontWeight: '900',
     },
     progressBarBg: {
         height: 4,
@@ -598,7 +588,7 @@ const styles = StyleSheet.create({
     },
     suspectsGrid: {
         gap: 8,
-        paddingBottom: 100,
+        paddingBottom: 24,
     },
     suspectCard: {
         borderRadius: 16,
@@ -611,7 +601,7 @@ const styles = StyleSheet.create({
         borderWidth: 1.5,
     },
     suspectCardSelf: {
-        opacity: 0.7,
+        opacity: 0.55,
     },
     suspectGradient: {
         flexDirection: 'row',
@@ -619,29 +609,13 @@ const styles = StyleSheet.create({
         padding: 12,
         gap: 12,
     },
-    avatarCircle: {
-        width: 40,
-        height: 40,
-        borderRadius: 12,
-        backgroundColor: colors.bgElevated,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    avatarCircleSelected: {
-        backgroundColor: colors.impostor,
-    },
-    avatarInitial: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
-    },
     suspectName: {
         fontSize: 16,
         fontWeight: '800',
         color: colors.textPrimary,
     },
     selfLabel: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textMuted,
         marginTop: 1,
     },
@@ -656,13 +630,10 @@ const styles = StyleSheet.create({
         borderColor: colors.borderLight,
     },
     bottomBar: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
+        marginHorizontal: -20,
         paddingHorizontal: 20,
         paddingTop: 14,
-        paddingBottom: 36,
+        paddingBottom: 16,
         backgroundColor: 'rgba(7, 8, 12, 0.95)',
         borderTopWidth: 1,
         borderTopColor: colors.borderSubtle,
@@ -670,9 +641,6 @@ const styles = StyleSheet.create({
     confirmVoteBtn: {
         borderRadius: 16,
         overflow: 'hidden',
-    },
-    confirmVoteBtnDisabled: {
-        opacity: 0.5,
     },
     confirmVoteGradient: {
         flexDirection: 'row',
@@ -727,7 +695,7 @@ const styles = StyleSheet.create({
         borderColor: colors.primary,
     },
     verdictRoundBadgeText: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '800',
         color: colors.primaryLight,
         letterSpacing: 1,
@@ -830,11 +798,13 @@ const styles = StyleSheet.create({
         fontWeight: '900',
     },
     endGameNowBtn: {
+        minHeight: 44,
+        justifyContent: 'center',
         alignItems: 'center',
         paddingVertical: 6,
     },
     endGameNowText: {
-        fontSize: 12,
+        fontSize: 13,
         color: colors.textMuted,
         fontWeight: '700',
     },

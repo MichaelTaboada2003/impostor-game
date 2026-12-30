@@ -6,15 +6,13 @@ import {
     TouchableOpacity,
     ScrollView,
     Animated,
-    Dimensions,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { useGame } from '../context/GameContext';
 import { colors, gradients } from '../styles/colors';
 import { useAndroidBack } from '../hooks/device';
-
-const { width } = Dimensions.get('window');
+import { PlayerAvatar } from '../components/PlayerAvatar';
 
 interface ResultsScreenProps {
     onReplay: () => void;
@@ -83,22 +81,26 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                     >
                         <LinearGradient
                             colors={
-                                isCrewmatesWinner
+                                isUnfinished
+                                    ? ['rgba(121, 82, 255, 0.28)', 'rgba(121, 82, 255, 0.05)']
+                                    : isCrewmatesWinner
                                     ? ['rgba(0, 240, 255, 0.25)', 'rgba(0, 184, 148, 0.05)']
                                     : ['rgba(255, 42, 85, 0.25)', 'rgba(214, 19, 60, 0.05)']
                             }
                             style={[
                                 styles.bannerGradient,
-                                { borderColor: isCrewmatesWinner ? colors.cyanGlow : colors.impostorGlow },
+                                { borderColor: isUnfinished ? colors.borderGlow : isCrewmatesWinner ? colors.cyanGlow : colors.impostorGlow },
                             ]}
                         >
                             <View
                                 style={[
                                     styles.bannerIconCircle,
-                                    { backgroundColor: isCrewmatesWinner ? 'rgba(0, 240, 255, 0.2)' : 'rgba(255, 42, 85, 0.2)' },
+                                    { backgroundColor: isUnfinished ? 'rgba(121, 82, 255, 0.25)' : isCrewmatesWinner ? 'rgba(0, 240, 255, 0.2)' : 'rgba(255, 42, 85, 0.2)' },
                                 ]}
                             >
-                                {isCrewmatesWinner ? (
+                                {isUnfinished ? (
+                                    <Ionicons name="eye-outline" size={32} color={colors.primaryLight} />
+                                ) : isCrewmatesWinner ? (
                                     <Ionicons name="trophy" size={32} color={colors.cyan} />
                                 ) : (
                                     <MaterialCommunityIcons name="knife-military" size={32} color={colors.impostor} />
@@ -108,7 +110,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                             <Text
                                 style={[
                                     styles.bannerTitle,
-                                    { color: isCrewmatesWinner ? colors.cyan : colors.impostor },
+                                    { color: isUnfinished ? colors.primaryLight : isCrewmatesWinner ? colors.cyan : colors.impostor },
                                 ]}
                             >
                                 {isUnfinished
@@ -164,7 +166,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                             {gameState.config.gameMode === 'undercover' && gameState.undercoverWord ? (
                                 <View style={styles.undercoverWordCard}>
                                     <Text style={styles.undercoverLabel}>
-                                        Palabra Camuflada (Undercover):
+                                        Palabra del infiltrado
                                     </Text>
                                     <Text style={styles.undercoverWordText}>
                                         "{gameState.undercoverWord}"
@@ -186,9 +188,7 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                             <View style={styles.impostorList}>
                                 {impostors.map(imp => (
                                     <View key={imp.id} style={styles.impostorRow}>
-                                        <View style={styles.impostorAvatarBox}>
-                                            <MaterialCommunityIcons name="incognito" size={20} color={colors.impostor} />
-                                        </View>
+                                        <PlayerAvatar name={imp.name} index={imp.id} size={38} />
                                         <Text style={styles.impostorName}>{imp.name}</Text>
                                     </View>
                                 ))}
@@ -203,53 +203,68 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({
                                 colors={gradients.cardGlass}
                                 style={styles.cardGradient}
                             >
-                                <Text style={styles.cardLabel}>REGISTRO DE VOTOS</Text>
+                                <Text style={styles.cardLabel}>QUIÉN ACERTÓ</Text>
                                 <View style={styles.voteList}>
-                                    {gameState.votingHistory.map((item, idx) => (
-                                        <View key={idx} style={styles.voteItem}>
-                                            <Text style={styles.voterName}>{item.voterName}</Text>
-                                            <Ionicons name="arrow-forward" size={12} color={colors.textDisabled} style={{ marginHorizontal: 6 }} />
-                                            <Text style={styles.targetName}>{item.targetName}</Text>
-                                        </View>
-                                    ))}
+                                    {gameState.votingHistory.map(item => {
+                                        const isHit = impostors.some(imp => imp.id === item.targetId);
+                                        return (
+                                            <View key={item.voterId} style={styles.voteItem}>
+                                                <Text style={styles.voterName} numberOfLines={1}>{item.voterName}</Text>
+                                                <Ionicons name="arrow-forward" size={14} color={colors.textDisabled} />
+                                                <Text
+                                                    style={[styles.targetName, isHit && styles.targetNameHit]}
+                                                    numberOfLines={1}
+                                                >
+                                                    {item.targetName}
+                                                </Text>
+                                                <Ionicons
+                                                    name={isHit ? 'checkmark-circle' : 'close-circle-outline'}
+                                                    size={18}
+                                                    color={isHit ? colors.success : colors.textDisabled}
+                                                    accessibilityLabel={isHit ? 'Acertó' : 'Falló'}
+                                                />
+                                            </View>
+                                        );
+                                    })}
                                 </View>
                             </LinearGradient>
                         </View>
                     )}
-
-                    {/* Action Buttons */}
-                    <View style={styles.actions}>
-                        <TouchableOpacity
-                            style={styles.replayButton}
-                            onPress={handleReplay}
-                            activeOpacity={0.85}
-                        >
-                            <LinearGradient
-                                colors={['#7952FF', '#9D7DFF']}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 0 }}
-                                style={styles.replayGradient}
-                            >
-                                <Ionicons name="refresh" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-                                <Text style={styles.replayButtonText}>
-                                    Revancha Inmediata
-                                </Text>
-                            </LinearGradient>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            style={styles.newGameButton}
-                            onPress={handleNewGame}
-                            activeOpacity={0.8}
-                        >
-                            <Ionicons name="grid-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
-                            <Text style={styles.newGameButtonText}>
-                                Cambiar Temática
-                            </Text>
-                        </TouchableOpacity>
-                    </View>
                 </Animated.View>
             </ScrollView>
+
+            <View style={styles.actions}>
+                <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.replayButton}
+                    onPress={handleReplay}
+                    activeOpacity={0.85}
+                >
+                    <LinearGradient
+                        colors={['#7952FF', '#9D7DFF']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
+                        style={styles.replayGradient}
+                    >
+                        <Ionicons name="refresh" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
+                        <Text style={styles.replayButtonText}>
+                            Revancha Inmediata
+                        </Text>
+                    </LinearGradient>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                    accessibilityRole="button"
+                    style={styles.newGameButton}
+                    onPress={handleNewGame}
+                    activeOpacity={0.8}
+                >
+                    <Ionicons name="grid-outline" size={16} color={colors.textSecondary} style={{ marginRight: 6 }} />
+                    <Text style={styles.newGameButtonText}>
+                        Cambiar Temática
+                    </Text>
+                </TouchableOpacity>
+            </View>
         </View>
     );
 };
@@ -263,8 +278,8 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     scrollContent: {
-        paddingTop: 54,
-        paddingBottom: 40,
+        paddingTop: 12,
+        paddingBottom: 24,
     },
     content: {
         paddingHorizontal: 20,
@@ -389,7 +404,7 @@ const styles = StyleSheet.create({
         borderColor: 'rgba(255, 77, 148, 0.3)',
     },
     undercoverLabel: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textMuted,
         fontWeight: '700',
     },
@@ -413,14 +428,6 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: 'rgba(255, 42, 85, 0.3)',
     },
-    impostorAvatarBox: {
-        width: 36,
-        height: 36,
-        borderRadius: 10,
-        backgroundColor: 'rgba(255, 42, 85, 0.3)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
     impostorName: {
         fontSize: 18,
         fontWeight: '900',
@@ -432,25 +439,33 @@ const styles = StyleSheet.create({
     },
     voteItem: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
         alignItems: 'center',
-        paddingVertical: 6,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.borderSubtle,
+        gap: 10,
+        paddingVertical: 8,
     },
     voterName: {
-        fontSize: 13,
+        flex: 1,
+        fontSize: 14,
         color: colors.textSecondary,
         fontWeight: '700',
     },
     targetName: {
-        fontSize: 13,
-        color: colors.impostorLight,
+        flex: 1,
+        fontSize: 14,
+        color: colors.textMuted,
         fontWeight: '800',
+        textAlign: 'right',
+    },
+    targetNameHit: {
+        color: colors.textPrimary,
     },
     actions: {
-        marginTop: 6,
+        paddingHorizontal: 20,
+        paddingTop: 14,
+        paddingBottom: 16,
         gap: 10,
+        borderTopWidth: 1,
+        borderTopColor: colors.borderSubtle,
     },
     replayButton: {
         borderRadius: 16,

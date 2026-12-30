@@ -13,8 +13,9 @@ import {
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from './icons';
+import { Ionicons } from './icons';
 import { PlayerGroup } from '../types/game';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, gradients } from '../styles/colors';
 
 interface SavedGroupsModalProps {
@@ -38,6 +39,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
     onUpdateGroup,
     onDeleteGroup,
 }) => {
+    const insets = useSafeAreaInsets();
     const [newGroupName, setNewGroupName] = useState('');
     const [isCreating, setIsCreating] = useState(false);
 
@@ -166,7 +168,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                 <View style={styles.modalCard}>
                     <LinearGradient
                         colors={gradients.sheetGlass}
-                        style={styles.modalGradient}
+                        style={[styles.modalGradient, { paddingBottom: 20 + insets.bottom }]}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 0, y: 1 }}
                     >
@@ -196,7 +198,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                     </Text>
                                 </View>
                             </View>
-                            <TouchableOpacity onPress={handleCloseModal} style={styles.closeBtn} activeOpacity={0.7}>
+                            <TouchableOpacity accessibilityRole="button" onPress={handleCloseModal} style={styles.closeBtn} hitSlop={8} accessibilityLabel="Cerrar" activeOpacity={0.7}>
                                 <Ionicons name="close" size={20} color={colors.textSecondary} />
                             </TouchableOpacity>
                         </View>
@@ -226,6 +228,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
 
                                 {/* Sync current players shortcut */}
                                 <TouchableOpacity
+                                    accessibilityRole="button"
                                     style={styles.syncBtn}
                                     onPress={handleSyncCurrentToEdit}
                                     activeOpacity={0.8}
@@ -260,8 +263,10 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                                     maxLength={20}
                                                 />
                                                 <TouchableOpacity
+                                                    accessibilityRole="button"
                                                     style={styles.removePlayerBtn}
                                                     onPress={() => handleRemovePlayerFromEdit(idx)}
+                                                    accessibilityLabel={`Quitar a ${player || `jugador ${idx + 1}`}`}
                                                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                                                 >
                                                     <Ionicons name="close-circle" size={20} color={colors.impostor} />
@@ -283,6 +288,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                             maxLength={20}
                                         />
                                         <TouchableOpacity
+                                            accessibilityRole="button"
                                             style={[
                                                 styles.addPlayerBtn,
                                                 !newPlayerInput.trim() && styles.addPlayerBtnDisabled,
@@ -305,12 +311,14 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                         </Text>
                                         <View style={styles.confirmDeleteBtnsRow}>
                                             <TouchableOpacity
+                                                accessibilityRole="button"
                                                 style={styles.cancelDeleteBtn}
                                                 onPress={() => setDeletingGroupId(null)}
                                             >
                                                 <Text style={styles.cancelDeleteText}>Cancelar</Text>
                                             </TouchableOpacity>
                                             <TouchableOpacity
+                                                accessibilityRole="button"
                                                 style={styles.actionDeleteBtn}
                                                 onPress={() => handleExecuteDelete(editingGroup.id)}
                                             >
@@ -320,6 +328,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                     </View>
                                 ) : (
                                     <TouchableOpacity
+                                        accessibilityRole="button"
                                         style={styles.deleteInEditBtn}
                                         onPress={() => setDeletingGroupId(editingGroup.id)}
                                         activeOpacity={0.8}
@@ -332,6 +341,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                 {/* Edit Actions Bottom */}
                                 <View style={styles.editActionRow}>
                                     <TouchableOpacity
+                                        accessibilityRole="button"
                                         style={styles.cancelEditBtn}
                                         onPress={handleCancelEdit}
                                         activeOpacity={0.8}
@@ -340,6 +350,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                     </TouchableOpacity>
 
                                     <TouchableOpacity
+                                        accessibilityRole="button"
                                         style={styles.saveEditBtn}
                                         onPress={handleSaveEdit}
                                         activeOpacity={0.85}
@@ -368,18 +379,22 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                                 placeholderTextColor={colors.textMuted}
                                                 value={newGroupName}
                                                 onChangeText={setNewGroupName}
+                                            onSubmitEditing={handleSaveNew}
+                                            returnKeyType="done"
+                                            maxLength={30}
                                                 autoFocus
                                             />
-                                            <TouchableOpacity style={styles.saveBtn} onPress={handleSaveNew} activeOpacity={0.8}>
+                                            <TouchableOpacity accessibilityRole="button" style={styles.saveBtn} onPress={handleSaveNew} activeOpacity={0.8}>
                                                 <Text style={styles.saveBtnText}>Guardar</Text>
                                             </TouchableOpacity>
                                         </View>
-                                        <TouchableOpacity onPress={() => setIsCreating(false)} style={styles.cancelLink}>
+                                        <TouchableOpacity accessibilityRole="button" onPress={() => setIsCreating(false)} style={styles.cancelLink}>
                                             <Text style={styles.cancelLinkText}>Cancelar</Text>
                                         </TouchableOpacity>
                                     </View>
                                 ) : (
                                     <TouchableOpacity
+                                        accessibilityRole="button"
                                         style={styles.saveCurrentTrigger}
                                         onPress={() => setIsCreating(true)}
                                         activeOpacity={0.8}
@@ -405,6 +420,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                 {/* Groups List */}
                                 <ScrollView
                                     style={styles.groupsList}
+                                keyboardShouldPersistTaps="handled"
                                     contentContainerStyle={styles.groupsListContent}
                                     showsVerticalScrollIndicator={false}
                                 >
@@ -412,7 +428,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                     {savedGroups.length === 0 ? (
                                         <View style={styles.emptyContainer}>
                                             <Ionicons name="folder-open-outline" size={36} color={colors.textDisabled} />
-                                            <Text style={styles.emptyText}>No tienes grupos guardados aún.</Text>
+                                            <Text style={styles.emptyText}>Guarda el grupo actual y no tendrás que escribir los nombres otra vez.</Text>
                                         </View>
                                     ) : (
                                         savedGroups.map(group => {
@@ -447,6 +463,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                                                 </Text>
                                                                 <View style={styles.cardDeleteBtnsRow}>
                                                                     <TouchableOpacity
+                                                                        accessibilityRole="button"
                                                                         style={styles.cancelDeleteSmallBtn}
                                                                         onPress={() => setDeletingGroupId(null)}
                                                                         activeOpacity={0.7}
@@ -454,6 +471,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                                                         <Text style={styles.cancelDeleteSmallText}>Cancelar</Text>
                                                                     </TouchableOpacity>
                                                                     <TouchableOpacity
+                                                                        accessibilityRole="button"
                                                                         style={styles.confirmDeleteSmallBtn}
                                                                         onPress={() => handleExecuteDelete(group.id)}
                                                                         activeOpacity={0.8}
@@ -466,6 +484,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                                             /* Standard Actions: Load, Edit, Delete */
                                                             <View style={styles.groupActions}>
                                                                 <TouchableOpacity
+                                                                    accessibilityRole="button"
                                                                     style={styles.loadActionBtn}
                                                                     onPress={() => {
                                                                         Vibration.vibrate(20);
@@ -485,6 +504,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
 
                                                                 <View style={styles.groupTools}>
                                                                     <TouchableOpacity
+                                                                        accessibilityRole="button"
                                                                         style={styles.editGroupBtn}
                                                                         onPress={() => handleStartEdit(group)}
                                                                         activeOpacity={0.7}
@@ -494,6 +514,7 @@ export const SavedGroupsModal: React.FC<SavedGroupsModalProps> = ({
                                                                     </TouchableOpacity>
 
                                                                     <TouchableOpacity
+                                                                        accessibilityRole="button"
                                                                         style={styles.deleteGroupBtn}
                                                                         onPress={() => setDeletingGroupId(group.id)}
                                                                         activeOpacity={0.7}
@@ -578,9 +599,9 @@ const styles = StyleSheet.create({
         color: colors.textMuted,
     },
     closeBtn: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
         backgroundColor: colors.bgGlassHover,
         justifyContent: 'center',
         alignItems: 'center',
@@ -684,6 +705,7 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     emptyText: {
+        textAlign: 'center',
         color: colors.textMuted,
         fontSize: 13,
     },
@@ -704,6 +726,8 @@ const styles = StyleSheet.create({
         marginBottom: 6,
     },
     groupName: {
+        flex: 1,
+        marginRight: 8,
         fontSize: 16,
         fontWeight: '800',
         color: colors.textPrimary,
@@ -715,7 +739,7 @@ const styles = StyleSheet.create({
         borderRadius: 6,
     },
     groupBadgeText: {
-        fontSize: 10,
+        fontSize: 12,
         color: colors.cyan,
         fontWeight: '800',
     },
@@ -851,7 +875,7 @@ const styles = StyleSheet.create({
         marginBottom: 8,
     },
     fieldSubLabel: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textMuted,
     },
     playersListHeader: {
@@ -912,7 +936,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     editPlayerNumber: {
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: '800',
         color: colors.primaryLight,
     },

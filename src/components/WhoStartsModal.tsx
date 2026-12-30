@@ -6,13 +6,13 @@ import {
     Modal,
     TouchableOpacity,
     Animated,
-    Dimensions,
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from './icons';
 import { Player } from '../types/game';
 import { colors, gradients } from '../styles/colors';
+import { useReducedMotion } from '../hooks/device';
 
 interface WhoStartsModalProps {
     visible: boolean;
@@ -27,6 +27,7 @@ export const WhoStartsModal: React.FC<WhoStartsModalProps> = ({
 }) => {
     const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
     const [isSpinning, setIsSpinning] = useState(false);
+    const reducedMotion = useReducedMotion();
     const scaleAnim = useRef(new Animated.Value(0.8)).current;
     const pulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -70,6 +71,13 @@ export const WhoStartsModal: React.FC<WhoStartsModalProps> = ({
         const base = 22 + Math.floor(Math.random() * total);
         const lastShown = (base - 1) % total;
         const totalSteps = base + ((winnerIdx - lastShown + total) % total);
+
+        if (reducedMotion) {
+            setSelectedPlayer(players[winnerIdx]);
+            setIsSpinning(false);
+            Vibration.vibrate(60);
+            return;
+        }
 
         let counter = 0;
         let speed = 50;
@@ -183,13 +191,14 @@ export const WhoStartsModal: React.FC<WhoStartsModalProps> = ({
                         <View style={styles.hintContainer}>
                             <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
                             <Text style={styles.directionHint}>
-                                Continuar en sentido horario ↻
+                                Después, sigan en sentido horario
                             </Text>
                         </View>
 
                         {/* Actions */}
                         <View style={styles.actions}>
                             <TouchableOpacity
+                                accessibilityRole="button"
                                 style={styles.spinAgainBtn}
                                 onPress={spinRoulette}
                                 disabled={isSpinning}
@@ -200,6 +209,7 @@ export const WhoStartsModal: React.FC<WhoStartsModalProps> = ({
                             </TouchableOpacity>
 
                             <TouchableOpacity
+                                accessibilityRole="button"
                                 style={styles.readyBtn}
                                 onPress={onClose}
                                 disabled={isSpinning}
@@ -315,7 +325,7 @@ const styles = StyleSheet.create({
         borderColor: 'rgba(0, 240, 255, 0.3)',
     },
     winnerLabel: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '900',
         color: colors.cyan,
         letterSpacing: 1.2,

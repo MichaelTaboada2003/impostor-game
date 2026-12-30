@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
     View,
     Text,
     StyleSheet,
     TouchableOpacity,
-    Dimensions,
     Animated,
     ScrollView,
     Switch,
@@ -13,11 +12,9 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Updates from 'expo-updates';
 import { Ionicons, MaterialCommunityIcons } from '../components/icons';
-import { useGame, maxImpostorsFor } from '../context/GameContext';
+import { useGame, maxImpostorsFor, MIN_PLAYERS, MAX_PLAYERS } from '../context/GameContext';
 import { colors, gradients } from '../styles/colors';
 import { APP_VERSION } from '../version';
-
-const { width } = Dimensions.get('window');
 
 // Etiqueta de version del badge de cabecera. Muestra la version actual de la app (APP_VERSION)
 // y el identificador corto del bundle en ejecucion si existe.
@@ -30,6 +27,74 @@ const BUILD_LABEL = (() => {
         return `v${APP_VERSION}`;
     }
 })();
+
+interface CounterCardProps {
+    label: string;
+    icon: React.ReactNode;
+    value: number;
+    min: number;
+    max: number;
+    hint: string;
+    accent: string;
+    background: [string, string];
+    onChange: (value: number) => void;
+}
+
+const CounterCard: React.FC<CounterCardProps> = ({
+    label,
+    icon,
+    value,
+    min,
+    max,
+    hint,
+    accent,
+    background,
+    onChange,
+}) => {
+    const renderStep = (step: 1 | -1) => {
+        const isDisabled = step === 1 ? value >= max : value <= min;
+        return (
+            <TouchableOpacity
+                style={[styles.touchBtn, isDisabled && styles.touchBtnDisabled]}
+                onPress={() => {
+                    Vibration.vibrate(25);
+                    onChange(value + step);
+                }}
+                disabled={isDisabled}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={`${step === 1 ? 'Añadir' : 'Quitar'} ${label.toLowerCase()}`}
+                accessibilityState={{ disabled: isDisabled }}
+            >
+                <Ionicons name={step === 1 ? 'add' : 'remove'} size={22} color={colors.textPrimary} />
+            </TouchableOpacity>
+        );
+    };
+
+    return (
+        <View style={styles.counterCard}>
+            <LinearGradient colors={background} style={styles.counterCardGradient}>
+                <View style={styles.counterCardHeader}>
+                    {icon}
+                    <Text style={styles.counterCardLabel}>{label}</Text>
+                </View>
+                <View style={styles.counterBody}>
+                    {renderStep(-1)}
+                    <Text
+                        style={[styles.counterValue, { color: accent }]}
+                        maxFontSizeMultiplier={1.2}
+                        accessibilityLabel={`${value} ${label.toLowerCase()}`}
+                        accessibilityLiveRegion="polite"
+                    >
+                        {value}
+                    </Text>
+                    {renderStep(1)}
+                </View>
+                <Text style={styles.counterHint}>{hint}</Text>
+            </LinearGradient>
+        </View>
+    );
+};
 
 interface SetupScreenProps {
     onNext: () => void;
@@ -65,37 +130,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
         roundTimerSeconds = 120,
     } = gameState.config;
 
-    const incrementPlayers = () => {
-        if (numberOfPlayers < 16) {
-            Vibration.vibrate(25);
-            setNumberOfPlayers(numberOfPlayers + 1);
-        }
-    };
-
-    const decrementPlayers = () => {
-        if (numberOfPlayers > 3) {
-            Vibration.vibrate(25);
-            // El ajuste manual usaba numberOfPlayers - 2 en vez del maximo real y
-            // podia dejar a los impostores en mayoria. El contexto ya aplica el
-            // limite dentro de setNumberOfPlayers.
-            setNumberOfPlayers(numberOfPlayers - 1);
-        }
-    };
-
-    const incrementImpostors = () => {
-        const maxImpostors = maxImpostorsFor(numberOfPlayers);
-        if (numberOfImpostors < maxImpostors) {
-            Vibration.vibrate(25);
-            setNumberOfImpostors(numberOfImpostors + 1);
-        }
-    };
-
-    const decrementImpostors = () => {
-        if (numberOfImpostors > 1) {
-            Vibration.vibrate(25);
-            setNumberOfImpostors(numberOfImpostors - 1);
-        }
-    };
+    const maxImpostors = maxImpostorsFor(numberOfPlayers);
 
     const timerOptions = [
         { label: 'Libre', seconds: 0 },
@@ -114,8 +149,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
                 style={StyleSheet.absoluteFillObject}
             />
 
-            {/* Subtle Atmospheric Top Glow */}
-            <View style={styles.glowSpotlight} />
+            <LinearGradient
+                colors={['rgba(121, 82, 255, 0.28)', 'rgba(121, 82, 255, 0)']}
+                style={styles.topGlow}
+                pointerEvents="none"
+            />
 
             {/* Header */}
             <Animated.View
@@ -156,10 +194,12 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
 
                         <View style={styles.modeSegmentContainer}>
                             <TouchableOpacity
+                                accessibilityRole="button"
                                 style={[
                                     styles.modeSegmentBtn,
                                     gameMode === 'classic' && styles.modeSegmentBtnActive,
                                 ]}
+                                accessibilityState={{ selected: gameMode === 'classic' }}
                                 onPress={() => {
                                     Vibration.vibrate(20);
                                     setGameMode('classic');
@@ -182,10 +222,12 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
                             </TouchableOpacity>
 
                             <TouchableOpacity
+                                accessibilityRole="button"
                                 style={[
                                     styles.modeSegmentBtn,
                                     gameMode === 'undercover' && styles.modeSegmentBtnActiveUndercover,
                                 ]}
+                                accessibilityState={{ selected: gameMode === 'undercover' }}
                                 onPress={() => {
                                     Vibration.vibrate(20);
                                     setGameMode('undercover');
@@ -216,81 +258,28 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
 
                     {/* Dual Counter: Players & Impostors */}
                     <View style={styles.counterRow}>
-                        {/* Players Counter Card */}
-                        <View style={styles.counterCard}>
-                            <LinearGradient
-                                colors={gradients.cardGlass}
-                                style={styles.counterCardGradient}
-                            >
-                                <View style={styles.counterCardHeader}>
-                                    <Ionicons name="people" size={16} color={colors.cyan} />
-                                    <Text style={styles.counterCardLabel}>Jugadores</Text>
-                                </View>
-
-                                <View style={styles.counterBody}>
-                                    <TouchableOpacity
-                                        style={styles.touchBtn}
-                                        onPress={decrementPlayers}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Text style={styles.touchBtnText}>−</Text>
-                                    </TouchableOpacity>
-
-                                    <View style={[styles.numberDisplay, { borderColor: colors.cyanGlow }]}>
-                                        <Text style={[styles.numberDisplayText, { color: colors.cyan }]}>
-                                            {numberOfPlayers}
-                                        </Text>
-                                    </View>
-
-                                    <TouchableOpacity
-                                        style={styles.touchBtn}
-                                        onPress={incrementPlayers}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Text style={styles.touchBtnText}>+</Text>
-                                    </TouchableOpacity>
-                                </View>
-                                <Text style={styles.counterHint}>3 a 16 jugadores</Text>
-                            </LinearGradient>
-                        </View>
-
-                        {/* Impostors Counter Card */}
-                        <View style={styles.counterCard}>
-                            <LinearGradient
-                                colors={['rgba(255, 42, 85, 0.12)', 'rgba(255, 42, 85, 0.02)']}
-                                style={styles.counterCardGradient}
-                            >
-                                <View style={styles.counterCardHeader}>
-                                    <MaterialCommunityIcons name="knife-military" size={16} color={colors.impostor} />
-                                    <Text style={[styles.counterCardLabel, { color: colors.impostor }]}>Impostores</Text>
-                                </View>
-
-                                <View style={styles.counterBody}>
-                                    <TouchableOpacity
-                                        style={[styles.touchBtn, { backgroundColor: 'rgba(255, 42, 85, 0.15)' }]}
-                                        onPress={decrementImpostors}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Text style={[styles.touchBtnText, { color: colors.impostorLight }]}>−</Text>
-                                    </TouchableOpacity>
-
-                                    <View style={[styles.numberDisplay, { borderColor: colors.impostorGlow }]}>
-                                        <Text style={[styles.numberDisplayText, { color: colors.impostor }]}>
-                                            {numberOfImpostors}
-                                        </Text>
-                                    </View>
-
-                                    <TouchableOpacity
-                                        style={[styles.touchBtn, { backgroundColor: 'rgba(255, 42, 85, 0.15)' }]}
-                                        onPress={incrementImpostors}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Text style={[styles.touchBtnText, { color: colors.impostorLight }]}>+</Text>
-                                    </TouchableOpacity>
-                                </View>
-                                <Text style={styles.counterHint}>Máx {maxImpostorsFor(numberOfPlayers)} impostores</Text>
-                            </LinearGradient>
-                        </View>
+                        <CounterCard
+                            label="Jugadores"
+                            icon={<Ionicons name="people" size={16} color={colors.cyan} />}
+                            value={numberOfPlayers}
+                            min={MIN_PLAYERS}
+                            max={MAX_PLAYERS}
+                            hint={`${MIN_PLAYERS} a ${MAX_PLAYERS} jugadores`}
+                            accent={colors.cyan}
+                            background={gradients.cardGlass}
+                            onChange={setNumberOfPlayers}
+                        />
+                        <CounterCard
+                            label="Impostores"
+                            icon={<MaterialCommunityIcons name="incognito" size={16} color={colors.impostor} />}
+                            value={numberOfImpostors}
+                            min={1}
+                            max={maxImpostors}
+                            hint={maxImpostors === 1 ? 'Máximo 1' : `1 a ${maxImpostors} impostores`}
+                            accent={colors.impostor}
+                            background={['rgba(255, 42, 85, 0.12)', 'rgba(255, 42, 85, 0.02)']}
+                            onChange={setNumberOfImpostors}
+                        />
                     </View>
 
                     {/* Balance Preview Badge */}
@@ -320,11 +309,13 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
                                 const isActive = roundTimerSeconds === opt.seconds;
                                 return (
                                     <TouchableOpacity
+                                        accessibilityRole="button"
                                         key={opt.seconds}
                                         style={[
                                             styles.timerPill,
                                             isActive && styles.timerPillActive,
                                         ]}
+                                        accessibilityState={{ selected: isActive }}
                                         onPress={() => {
                                             Vibration.vibrate(15);
                                             setRoundTimerSeconds(opt.seconds);
@@ -354,7 +345,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
                                     <Text style={styles.switchTitle}>Pistas para el Impostor</Text>
                                 </View>
                                 <Text style={styles.switchSubtitle}>
-                                    Da una pista temática sutil para que el impostor pueda disimular
+                                    El impostor recibe una palabra relacionada para poder disimular
                                 </Text>
                             </View>
                             <Switch
@@ -365,6 +356,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
                                 }}
                                 trackColor={{ false: 'rgba(255, 255, 255, 0.1)', true: colors.primary }}
                                 thumbColor={allowHints ? '#FFFFFF' : '#8E8E93'}
+                                accessibilityLabel="Pistas para el impostor"
                             />
                         </View>
                     )}
@@ -374,6 +366,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ onNext }) => {
             {/* Fixed Bottom CTA Bar */}
             <View style={styles.bottomBar}>
                 <TouchableOpacity
+                    accessibilityRole="button"
                     style={styles.continueButton}
                     onPress={onNext}
                     activeOpacity={0.85}
@@ -398,18 +391,15 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: colors.bgDeep,
     },
-    glowSpotlight: {
+    topGlow: {
         position: 'absolute',
-        top: -60,
-        alignSelf: 'center',
-        width: 260,
-        height: 180,
-        borderRadius: 130,
-        backgroundColor: colors.primaryGlow,
-        opacity: 0.6,
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 220,
     },
     header: {
-        paddingTop: 54,
+        paddingTop: 12,
         paddingHorizontal: 20,
         paddingBottom: 14,
     },
@@ -445,7 +435,7 @@ const styles = StyleSheet.create({
         borderColor: 'rgba(0, 240, 255, 0.3)',
     },
     versionText: {
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: '900',
         color: colors.cyan,
         letterSpacing: 0.5,
@@ -461,7 +451,7 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         paddingHorizontal: 20,
-        paddingBottom: 120,
+        paddingBottom: 24,
     },
     content: {
         gap: 14,
@@ -540,7 +530,8 @@ const styles = StyleSheet.create({
         borderColor: colors.borderSubtle,
     },
     counterCardGradient: {
-        padding: 14,
+        paddingVertical: 14,
+        paddingHorizontal: 10,
         alignItems: 'center',
     },
     counterCardHeader: {
@@ -557,39 +548,29 @@ const styles = StyleSheet.create({
     counterBody: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        alignSelf: 'stretch',
         marginBottom: 8,
     },
     touchBtn: {
-        width: 38,
-        height: 38,
-        borderRadius: 12,
-        backgroundColor: colors.bgGlassHover,
+        width: 44,
+        height: 44,
+        borderRadius: 13,
+        backgroundColor: colors.bgGlassActive,
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: colors.borderSubtle,
     },
-    touchBtnText: {
-        fontSize: 22,
-        fontWeight: '700',
-        color: colors.textPrimary,
+    touchBtnDisabled: {
+        opacity: 0.35,
     },
-    numberDisplay: {
-        width: 52,
-        height: 52,
-        borderRadius: 14,
-        backgroundColor: colors.bgElevated,
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 1.5,
-    },
-    numberDisplayText: {
-        fontSize: 26,
+    counterValue: {
+        flex: 1,
+        fontSize: 30,
         fontWeight: '900',
+        textAlign: 'center',
+        fontVariant: ['tabular-nums'],
     },
     counterHint: {
-        fontSize: 10,
+        fontSize: 12,
         color: colors.textMuted,
         textAlign: 'center',
     },
@@ -616,7 +597,7 @@ const styles = StyleSheet.create({
         color: colors.cyan,
     },
     balanceVs: {
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: '900',
         color: colors.textDisabled,
     },
@@ -627,7 +608,8 @@ const styles = StyleSheet.create({
     timerPill: {
         flex: 1,
         backgroundColor: colors.bgElevated,
-        paddingVertical: 9,
+        minHeight: 44,
+        justifyContent: 'center',
         borderRadius: 10,
         alignItems: 'center',
         borderWidth: 1,
@@ -638,7 +620,7 @@ const styles = StyleSheet.create({
         borderColor: colors.warning,
     },
     timerPillText: {
-        fontSize: 11,
+        fontSize: 13,
         fontWeight: '700',
         color: colors.textMuted,
     },
@@ -670,18 +652,14 @@ const styles = StyleSheet.create({
         color: colors.textPrimary,
     },
     switchSubtitle: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textMuted,
         marginTop: 2,
     },
     bottomBar: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
         paddingHorizontal: 20,
         paddingTop: 14,
-        paddingBottom: 36,
+        paddingBottom: 16,
         backgroundColor: 'rgba(7, 8, 12, 0.95)',
         borderTopWidth: 1,
         borderTopColor: colors.borderSubtle,

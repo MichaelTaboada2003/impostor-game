@@ -12,8 +12,9 @@ import {
     Vibration,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, MaterialCommunityIcons } from '../components/icons';
-import { useGame } from '../context/GameContext';
+import { Ionicons } from '../components/icons';
+import { useGame, defaultPlayerName, isDefaultPlayerName } from '../context/GameContext';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 import { SavedGroupsModal } from '../components/SavedGroupsModal';
 import { colors, gradients } from '../styles/colors';
 import { PlayerGroup } from '../types/game';
@@ -23,17 +24,6 @@ interface PlayerNamesScreenProps {
     onBack: () => void;
     onNext: () => void;
 }
-
-const PLAYER_GRADIENTS = [
-    ['#7952FF', '#9D7DFF'],
-    ['#00B8D4', '#00F0FF'],
-    ['#FF2A55', '#FF6B8B'],
-    ['#00B894', '#00F59B'],
-    ['#FF9F1C', '#FFD166'],
-    ['#E040FB', '#EA80FC'],
-    ['#3D5AFE', '#8C9EFF'],
-    ['#00E676', '#B9F6CA'],
-];
 
 export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
     onBack,
@@ -76,9 +66,13 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
         }
     };
 
-    const allNamesValid = playerNames
-        .slice(0, numberOfPlayers)
-        .every(name => name && name.trim().length > 0);
+    // Un nombre vacio se juega como "Jugador N", asi que solo bloquean los
+    // repetidos: con dos iguales no se sabe a quien se esta votando.
+    const finalNames = Array.from({ length: numberOfPlayers }, (_, i) =>
+        (playerNames[i]?.trim() || defaultPlayerName(i)).toLowerCase()
+    );
+    const isRepeated = (index: number) => finalNames.indexOf(finalNames[index]) !== finalNames.lastIndexOf(finalNames[index]);
+    const hasRepeated = new Set(finalNames).size !== finalNames.length;
 
     return (
         <View style={styles.container}>
@@ -99,12 +93,13 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
                     ]}
                 >
                     <View style={styles.topNavRow}>
-                        <TouchableOpacity style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
+                        <TouchableOpacity accessibilityRole="button" style={styles.backButton} onPress={onBack} activeOpacity={0.7}>
                             <Ionicons name="arrow-back" size={20} color={colors.textSecondary} />
                             <Text style={styles.backButtonText}>Atrás</Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity
+                            accessibilityRole="button"
                             style={styles.groupsTriggerBtn}
                             onPress={() => {
                                 Vibration.vibrate(15);
@@ -120,7 +115,7 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
                     <View style={styles.titleSection}>
                         <Text style={styles.title}>Nombres de Jugadores</Text>
                         <Text style={styles.subtitle}>
-                            Identifica a cada participante para la ronda de roles
+                            En este orden se pasarán el teléfono
                         </Text>
                     </View>
                 </Animated.View>
@@ -133,27 +128,22 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
                     keyboardShouldPersistTaps="handled"
                 >
                     {Array.from({ length: numberOfPlayers }, (_, index) => {
-                        const avatarGradient = PLAYER_GRADIENTS[index % PLAYER_GRADIENTS.length];
-                        const hasName = playerNames[index]?.trim().length > 0;
+                        const name = playerNames[index] ?? '';
+                        const repeated = isRepeated(index);
 
                         return (
-                            <View key={index} style={styles.inputCard}>
-                                <LinearGradient
-                                    colors={avatarGradient as [string, string]}
-                                    style={styles.avatarPill}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                >
-                                    <Text style={styles.avatarNumberText}>{index + 1}</Text>
-                                </LinearGradient>
+                            <View key={index} style={[styles.inputCard, repeated && styles.inputCardError]}>
+                                <PlayerAvatar name={name} index={index} />
 
                                 <View style={styles.inputWrapper}>
                                     <TextInput
                                         ref={ref => { inputRefs.current[index] = ref; }}
                                         style={styles.textInput}
-                                        value={playerNames[index]}
+                                        value={name}
+                                        selectTextOnFocus={isDefaultPlayerName(name)}
+                                        accessibilityLabel={`Nombre del jugador ${index + 1}`}
                                         onChangeText={(text) => handleNameChange(index, text)}
-                                        placeholder={`Jugador ${index + 1}`}
+                                        placeholder={defaultPlayerName(index)}
                                         placeholderTextColor={colors.textMuted}
                                         returnKeyType={index < numberOfPlayers - 1 ? 'next' : 'done'}
                                         onSubmitEditing={() => focusNextInput(index)}
@@ -162,11 +152,7 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
                                     />
                                 </View>
 
-                                {hasName && (
-                                    <View style={styles.checkCircle}>
-                                        <Ionicons name="checkmark" size={14} color="#07080C" />
-                                    </View>
-                                )}
+                                {repeated ? <Text style={styles.repeatedText}>Repetido</Text> : null}
                             </View>
                         );
                     })}
@@ -175,19 +161,20 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
                 {/* Fixed Bottom CTA Bar */}
                 <View style={styles.bottomBar}>
                     <TouchableOpacity
+                        accessibilityRole="button"
                         style={[
                             styles.continueButton,
-                            !allNamesValid && styles.continueButtonDisabled,
+                            hasRepeated && styles.continueButtonDisabled,
                         ]}
                         onPress={onNext}
-                        disabled={!allNamesValid}
+                        disabled={hasRepeated}
                         activeOpacity={0.85}
                     >
                         <LinearGradient
                             colors={
-                                allNamesValid
-                                    ? ['#7952FF', '#9D7DFF']
-                                    : ['#232635', '#161822']
+                                hasRepeated
+                                    ? ['#232635', '#1B1E2B']
+                                    : ['#7952FF', '#9D7DFF']
                             }
                             start={{ x: 0, y: 0 }}
                             end={{ x: 1, y: 0 }}
@@ -196,17 +183,14 @@ export const PlayerNamesScreen: React.FC<PlayerNamesScreenProps> = ({
                             <Text
                                 style={[
                                     styles.continueText,
-                                    !allNamesValid && styles.continueTextDisabled,
+                                    hasRepeated && styles.continueTextDisabled,
                                 ]}
                             >
-                                Elegir Temática
+                                {hasRepeated ? 'Cambia los nombres repetidos' : 'Elegir Temática'}
                             </Text>
-                            <Ionicons
-                                name="arrow-forward"
-                                size={18}
-                                color={allNamesValid ? '#FFFFFF' : colors.textDisabled}
-                                style={{ marginLeft: 8 }}
-                            />
+                            {hasRepeated ? null : (
+                                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" style={{ marginLeft: 8 }} />
+                            )}
                         </LinearGradient>
                     </TouchableOpacity>
                 </View>
@@ -236,7 +220,7 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     header: {
-        paddingTop: 54,
+        paddingTop: 12,
         paddingHorizontal: 20,
         paddingBottom: 12,
     },
@@ -290,7 +274,7 @@ const styles = StyleSheet.create({
     },
     scrollContent: {
         paddingHorizontal: 20,
-        paddingBottom: 110,
+        paddingBottom: 24,
         gap: 8,
     },
     inputCard: {
@@ -303,17 +287,14 @@ const styles = StyleSheet.create({
         borderColor: colors.borderSubtle,
         gap: 10,
     },
-    avatarPill: {
-        width: 42,
-        height: 42,
-        borderRadius: 12,
-        justifyContent: 'center',
-        alignItems: 'center',
+    inputCardError: {
+        borderColor: colors.warning,
     },
-    avatarNumberText: {
-        fontSize: 16,
-        fontWeight: '900',
-        color: '#FFFFFF',
+    repeatedText: {
+        fontSize: 12,
+        fontWeight: '800',
+        color: colors.warning,
+        marginRight: 10,
     },
     inputWrapper: {
         flex: 1,
@@ -324,23 +305,10 @@ const styles = StyleSheet.create({
         fontSize: 15,
         fontWeight: '700',
     },
-    checkCircle: {
-        width: 24,
-        height: 24,
-        borderRadius: 12,
-        backgroundColor: colors.success,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 8,
-    },
     bottomBar: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
         paddingHorizontal: 20,
         paddingTop: 14,
-        paddingBottom: 36,
+        paddingBottom: 16,
         backgroundColor: 'rgba(7, 8, 12, 0.95)',
         borderTopWidth: 1,
         borderTopColor: colors.borderSubtle,
@@ -371,6 +339,6 @@ const styles = StyleSheet.create({
         letterSpacing: 0.5,
     },
     continueTextDisabled: {
-        color: colors.textDisabled,
+        color: colors.textMuted,
     },
 });

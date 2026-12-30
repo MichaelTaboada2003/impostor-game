@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
         marginTop: 6,
     },
     statusText: {
-        fontSize: 11,
+        fontSize: 12,
         color: colors.textSecondary,
         fontWeight: '700',
     },
