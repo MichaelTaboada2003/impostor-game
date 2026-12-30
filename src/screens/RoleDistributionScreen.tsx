@@ -57,7 +57,6 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
     const cardOpacity = useRef(new Animated.Value(1)).current;
     const revealOpacity = useRef(new Animated.Value(0)).current;
     const cardScale = useRef(new Animated.Value(1)).current;
-    const shakeAnim = useRef(new Animated.Value(0)).current;
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const pulseAnim = useRef(new Animated.Value(1)).current;
 
@@ -162,17 +161,8 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
             ]).start();
         });
 
-        if (currentPlayer?.isImpostor && !isUndercoverMode) {
-            Vibration.vibrate([0, 80, 40, 80, 40, 150]);
-            if (!reducedMotion) Animated.sequence([
-                Animated.timing(shakeAnim, { toValue: 8, duration: 40, useNativeDriver: true }),
-                Animated.timing(shakeAnim, { toValue: -8, duration: 40, useNativeDriver: true }),
-                Animated.timing(shakeAnim, { toValue: 6, duration: 40, useNativeDriver: true }),
-                Animated.timing(shakeAnim, { toValue: 0, duration: 40, useNativeDriver: true }),
-            ]).start();
-        } else {
-            Vibration.vibrate(60);
-        }
+        // Misma vibracion para todos: una distinta delataba al impostor.
+        Vibration.vibrate(60);
     };
 
     const handleNext = () => {
@@ -339,7 +329,7 @@ export const RoleDistributionScreen: React.FC<RoleDistributionScreenProps> = ({
                             styles.cardRevealed,
                             {
                                 opacity: revealOpacity,
-                                transform: [{ scale: cardScale }, { translateX: shakeAnim }],
+                                transform: [{ scale: cardScale }],
                             },
                         ]}
                     >
