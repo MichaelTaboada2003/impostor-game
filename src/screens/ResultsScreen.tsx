@@ -98,6 +98,9 @@ export const ResultsScreen: React.FC<ResultsScreenProps> = ({ onReplay, onNewGam
                                         <T kind="display" size={fitLine(player.name, 112, 18, 11)} numberOfLines={1}>
                                             {player.name}
                                         </T>
+                                        <T size={14}>
+                                            {player.caught || player.id === gameState.ejectedPlayerId ? 'Cayó' : 'Se salvó'}
+                                        </T>
                                     </Card>
                                 </Animated.View>
                             ))}
@@ -160,7 +163,7 @@ const styles = StyleSheet.create({
     front: { borderRadius: 22, borderWidth: 4, borderColor: palette.red },
     several: { gap: 14, paddingTop: 12 },
     severalCards: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 },
-    smallCard: { width: 132, height: 172, borderRadius: 16, gap: 10 },
+    smallCard: { width: 132, height: 176, borderRadius: 16, gap: 6 },
     summary: { gap: 4 },
     votes: { borderBottomWidth: 2, borderBottomColor: palette.redLine },
     vote: {

@@ -47,6 +47,7 @@ interface GameContextType {
         ejectedPlayer: Player | null;
         winner: 'crewmates' | 'impostors' | null;
         isGameOver: boolean;
+        impostorsLeft: number;
         currentRound: number;
         maxRounds: number;
     };
@@ -64,12 +65,21 @@ export const maxImpostorsFor = (numPlayers: number): number =>
 export const clampImpostors = (numImpostors: number, numPlayers: number): number =>
     Math.min(Math.max(1, numImpostors), maxImpostorsFor(numPlayers));
 
-export const calculateMaxRounds = (numPlayers: number): number => {
+// Votaciones que la tripulacion tiene que fallar para perder.
+const missesToLose = (numPlayers: number): number => {
     if (numPlayers <= 3) return 1;
     if (numPlayers === 4) return 2;
     if (numPlayers === 5) return 3;
-    return 4; // Máximo 4 rondas
+    return 4;
 };
+
+// Hay que atrapar a todos los impostores y en cada votacion cae uno como mucho,
+// asi que cada impostor adicional suma una ronda.
+export const calculateMaxRounds = (numPlayers: number, numImpostors: number): number =>
+    missesToLose(numPlayers) + numImpostors - 1;
+
+// Siguen en la mesa: todos menos los impostores ya atrapados.
+export const playersAtTable = (players: Player[]): Player[] => players.filter(p => !p.caught);
 
 const randomIndex = (length: number): number => Math.floor(Math.random() * length);
 
@@ -352,7 +362,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             };
         });
 
-        const maxRounds = calculateMaxRounds(numberOfPlayers);
+        const maxRounds = calculateMaxRounds(numberOfPlayers, numberOfImpostors);
         debateClock.current = { elapsedMs: 0, extraMs: 0 };
 
         applyGameState(prev => ({
@@ -513,6 +523,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         ejectedPlayer: Player | null;
         winner: 'crewmates' | 'impostors' | null;
         isGameOver: boolean;
+        impostorsLeft: number;
         currentRound: number;
         maxRounds: number;
     } => {
@@ -547,25 +558,17 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const finalEjectedId = isTie ? null : ejectedPlayerId;
         const ejectedPlayer = finalEjectedId !== null ? current.players.find(p => p.id === finalEjectedId) || null : null;
 
-        let winner: 'crewmates' | 'impostors' | null = null;
-        let isGameOver = false;
+        const impostorsLeft = current.players.filter(
+            p => p.isImpostor && !p.caught && p.id !== finalEjectedId
+        ).length;
+        const roundsLeft = current.maxRounds - current.currentRound;
 
-        if (ejectedPlayer?.isImpostor) {
-            // El impostor fue descubierto y expulsado -> Ganan los tripulantes inmediatamente
-            winner = 'crewmates';
-            isGameOver = true;
-        } else {
-            // El impostor NO fue expulsado (se expulsó a un inocente o hubo empate)
-            if (current.currentRound >= current.maxRounds) {
-                // El impostor sobrevivió todas las rondas requeridas -> Gana el impostor
-                winner = 'impostors';
-                isGameOver = true;
-            } else {
-                // Aún quedan rondas por jugar
-                winner = null;
-                isGameOver = false;
-            }
-        }
+        let winner: 'crewmates' | 'impostors' | null = null;
+        if (impostorsLeft === 0) winner = 'crewmates';
+        // Sin rondas para atrapar a los que faltan ya no se puede ganar: no se
+        // obliga a jugar rondas perdidas.
+        else if (impostorsLeft > roundsLeft) winner = 'impostors';
+        const isGameOver = winner !== null;
 
         // La fase no cambia aqui: pasar ya a 'results' desmontaba la votacion y el
         // veredicto de la ronda final nunca llegaba a verse.
@@ -575,6 +578,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             ejectedPlayer,
             winner,
             isGameOver,
+            impostorsLeft,
             currentRound: current.currentRound,
             maxRounds: current.maxRounds,
         };
@@ -582,7 +586,11 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const continueToNextRound = () => {
         debateClock.current = { elapsedMs: 0, extraMs: 0 };
-        const starterId = randomIndex(gameStateRef.current.players.length);
+        const { players, ejectedPlayerId } = gameStateRef.current;
+        // Se retira aqui y no al contar los votos: el veredicto aun lo muestra.
+        const isCaught = (p: Player) => p.caught || (p.isImpostor && p.id === ejectedPlayerId);
+        const atTable = players.filter(p => !isCaught(p));
+        const starterId = atTable[randomIndex(atTable.length)].id;
         applyGameState(prev => ({
             ...prev,
             starterId,
@@ -594,6 +602,7 @@ export const GameProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             votingHistory: [],
             players: prev.players.map(p => ({
                 ...p,
+                caught: isCaught(p),
                 votedForId: undefined,
                 votesReceived: 0,
             })),

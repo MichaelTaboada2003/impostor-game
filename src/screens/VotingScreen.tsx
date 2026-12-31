@@ -3,7 +3,7 @@ import { Animated, Modal, ScrollView, StyleSheet, TouchableOpacity, Vibration, V
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '../components/icons';
 import { Button, Card, LinkButton, Mask, Screen, T, TopBar, cornerFor } from '../components/ui';
-import { useGame } from '../context/GameContext';
+import { playersAtTable, useGame } from '../context/GameContext';
 import { useAndroidBack, useReducedMotion } from '../hooks/device';
 import { fitLine, palette } from '../styles/theme';
 import { Player } from '../types/game';
@@ -17,6 +17,7 @@ interface VotingOutcome {
     ejectedPlayer: Player | null;
     winner: 'crewmates' | 'impostors' | null;
     isGameOver: boolean;
+    impostorsLeft: number;
     currentRound: number;
     maxRounds: number;
 }
@@ -42,8 +43,10 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     // Votante ya registrado. Evita que un doble toque en confirmar salte a alguien.
     const lastVoterId = useRef<number | null>(null);
 
-    const totalPlayers = gameState.players.length;
-    const currentVoter = gameState.players[activeVoterIndex];
+    const voters = playersAtTable(gameState.players);
+    const totalPlayers = voters.length;
+    const currentVoter = voters[activeVoterIndex];
+    const several = gameState.players.filter(p => p.isImpostor).length > 1;
 
     const handleSelectVote = (suspectId: number) => {
         Vibration.vibrate(25);
@@ -102,7 +105,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     if (!currentVoter) return null;
 
     // Cartas solapadas como en la mano; con mucha gente se estrechan y se desplazan
-    const suspects = gameState.players.filter(p => p.id !== currentVoter.id);
+    const suspects = voters.filter(p => p.id !== currentVoter.id);
     const stripHeight = Math.max(92, Math.min(168, (height - 330) / suspects.length + OVERLAP));
     const maskSize = Math.min(80, stripHeight - 34);
     const selectedName = suspects.find(p => p.id === selectedSuspectId)?.name;
@@ -111,25 +114,27 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
     const ejected = votingOutcome?.ejectedPlayer ?? null;
     const isGameOver = votingOutcome?.isGameOver ?? false;
     const nextRound = (votingOutcome?.currentRound ?? 1) + 1;
+    const impostorsLeft = votingOutcome?.impostorsLeft ?? 0;
+    const escaped = !isGameOver
+        ? impostorsLeft > 1
+            ? `Siguen ${impostorsLeft} impostores en la mesa.`
+            : 'El impostor sigue en la mesa.'
+        : several
+        ? 'Ya no quedan rondas para atraparlos a todos: ganan los impostores.'
+        : 'Era la última ronda: el impostor se salva y gana.';
     const verdict = !ejected
-        ? {
-              title: 'Empate',
-              text: isGameOver
-                  ? 'Era la última ronda: el impostor se salva y gana.'
-                  : 'Nadie sale. El impostor sigue en la mesa.',
-          }
+        ? { title: 'Empate', text: isGameOver ? escaped : `Nadie sale. ${escaped}` }
         : !revealedStatus
-        ? {
-              title: 'El más votado',
-              text: `${ejected.votesReceived} de ${totalPlayers} votos`,
-          }
-        : ejected.isImpostor
-        ? { title: '¡Lo atraparon!', text: 'La tripulación gana la partida.' }
+        ? { title: 'El más votado', text: `${ejected.votesReceived} de ${totalPlayers} votos` }
+        : !ejected.isImpostor
+        ? { title: 'Se equivocaron', text: escaped }
+        : impostorsLeft === 0
+        ? { title: several ? '¡Cayeron todos!' : '¡Lo atraparon!', text: 'La tripulación gana la partida.' }
         : {
-              title: 'Se equivocaron',
+              title: '¡Cayó uno!',
               text: isGameOver
-                  ? 'Era la última ronda: el impostor se salva y gana.'
-                  : 'El impostor sigue en la mesa.',
+                  ? escaped
+                  : `Sale de la mesa. ${impostorsLeft === 1 ? 'Queda 1 impostor.' : `Quedan ${impostorsLeft} impostores.`}`,
           };
 
     return (
@@ -147,7 +152,7 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                 >
                     Vota {currentVoter.name}
                 </T>
-                <T kind="medium" size={17} color={palette.paper}>¿Quién crees que es el impostor?</T>
+                <T kind="medium" size={17} color={palette.paper}>{several ? '¿Quién crees que es impostor?' : '¿Quién crees que es el impostor?'}</T>
             </View>
 
             <ScrollView
@@ -234,9 +239,9 @@ export const VotingScreen: React.FC<VotingScreenProps> = ({
                                     </T>
                                     <T size={18} center accessibilityLiveRegion="polite">
                                         {!revealedStatus
-                                            ? '¿Es el impostor?'
+                                            ? several ? '¿Es impostor?' : '¿Es el impostor?'
                                             : ejected.isImpostor
-                                            ? 'era el impostor'
+                                            ? several ? 'era impostor' : 'era el impostor'
                                             : 'era tripulante'}
                                     </T>
                                 </Card>

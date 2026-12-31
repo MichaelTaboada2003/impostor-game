@@ -4,7 +4,7 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { DebateTimer } from '../components/DebateTimer';
 import { WhoStartsModal } from '../components/WhoStartsModal';
 import { Button, Card, IconButton, LinkButton, Mask, Screen, T, TopBar } from '../components/ui';
-import { useGame } from '../context/GameContext';
+import { playersAtTable, useGame } from '../context/GameContext';
 import { useMusic } from '../context/MusicContext';
 import { useAndroidBack } from '../hooks/device';
 import { fitLine, palette } from '../styles/theme';
@@ -28,12 +28,22 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({ onStartVoting, onR
     const { players, maxRounds, currentRound, starterId, config } = gameState;
     const theme = allThemes.find(t => t.id === config.themeId);
     // Orden de turnos: desde quien empieza, siguiendo la mesa
-    const turns = [...players.slice(starterId), ...players.slice(0, starterId)];
+    const atTable = playersAtTable(players);
+    const first = Math.max(0, atTable.findIndex(p => p.id === starterId));
+    const turns = [...atTable.slice(first), ...atTable.slice(0, first)];
     const starter = turns[0];
     if (!starter) return null;
 
+    const impostors = players.filter(p => p.isImpostor).length;
+    const impostorsLeft = atTable.filter(p => p.isImpostor).length;
+    // Votaciones que aun se pueden fallar antes de quedarse sin rondas para todos
+    const misses = maxRounds - currentRound + 2 - impostorsLeft;
     const rule =
-        maxRounds === 1
+        impostors > 1
+            ? `${impostorsLeft === 1 ? 'Queda 1 impostor' : `Quedan ${impostorsLeft} impostores`}: ${
+                  misses === 1 ? 'si fallan esta votación, pierden.' : `con ${misses} votaciones falladas, pierden.`
+              }`
+            : maxRounds === 1
             ? 'Hay una sola votación: si el impostor se salva, gana.'
             : `Si el impostor sobrevive ${maxRounds} votaciones, gana.`;
 
@@ -124,7 +134,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({ onStartVoting, onR
                 </ScrollView>
 
                 <T kind="medium" color={palette.paper} style={styles.rule}>
-                    Cada quien dice una sola palabra. {rule}
+                    {impostors > 1 ? '' : 'Una sola palabra por turno. '}{rule}
                 </T>
             </ScrollView>
 
@@ -141,7 +151,7 @@ export const PlayingScreen: React.FC<PlayingScreenProps> = ({ onStartVoting, onR
 
             <WhoStartsModal
                 visible={showWhoStarts}
-                players={players}
+                players={atTable}
                 onPicked={setStarter}
                 onClose={() => setShowWhoStarts(false)}
             />

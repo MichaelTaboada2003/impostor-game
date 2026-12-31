@@ -44,6 +44,7 @@
 - ⏱️ **Temporizador de Debate Dinámico:** Configurable a *Sin límite*, 1 min, 2 min, 3 min o 5 min, con barra de progreso visual.
 - 🎲 **Ruleta "¿Quién Empieza?":** Seleccionador aleatorio animado para decidir quién abre la ronda de preguntas.
 - 🗳️ **Sistema de Votación y Escrutinio:** Votación secreta o abierta por turnos, recuento automático y desempates.
+- 🎯 **Varios impostores:** La tripulación gana solo si los atrapa a todos. El atrapado sale de la mesa y cada impostor adicional suma una ronda.
 - 💥 **Revelación Dramática de Resultados:** Animaciones de expulsión, estadísticas de la partida e historial completo de quién votó a quién.
 - 🎨 **Diseño Baraja:** Todo son cartas en dos tintas (rojo y azul marino) sobre papel. Las cartas de tripulante e impostor tienen la misma forma y colores para que nadie adivine el rol de reojo.
 - 🎵 **Música misteriosa:** Pieza original en bucle, con interruptor en el inicio y en el debate.

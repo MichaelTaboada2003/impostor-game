@@ -6,6 +6,7 @@ export interface Player {
     hint: string;
     votedForId?: number;
     votesReceived?: number;
+    caught?: boolean; // Impostor ya descubierto: sale de la mesa
 }
 
 export type GameMode = 'classic' | 'undercover';
